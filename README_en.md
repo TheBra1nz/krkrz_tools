@@ -1,4 +1,4 @@
-<!-- source_hash: 411f4d1bc0fa -->
+<!-- source_hash: aba808b27c48 -->
 # krkrz_tools — Kirikiri Z standard tools
 
 [日本語](README.md) | English
@@ -116,7 +116,7 @@ Confirmed environments:
 |---|---|---|
 | Windows x64 (VS 2022) | yes | yes |
 | Linux x64 («sniper» SDK; GLIBC 2.29 or lower, no libstdc++ dependency) | yes | shown on a virtual display (X11) only; not confirmed on real hardware |
-| macOS x64 (Intel, `macos-x64`) | yes | not confirmed |
+| macOS x64 (Intel, `macos-x64`; targets macOS 11.0 or later, confirmed on 15.8) | yes | yes |
 | macOS arm64 (`macos`) | not confirmed | not confirmed |
 
 See [docs/gui.md](docs/gui.md) for building the Linux version with a window.

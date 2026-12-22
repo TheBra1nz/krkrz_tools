@@ -8,8 +8,8 @@ find_package(Ogg CONFIG REQUIRED)
 find_package(Vorbis CONFIG REQUIRED)
 find_package(Opus CONFIG REQUIRED)
 find_package(OpusFile CONFIG REQUIRED)
-find_library(OPUSENC_LIBRARY opusenc REQUIRED)
-find_library(EBUR128_LIBRARY ebur128 REQUIRED)
+krt_find_library(OPUSENC opusenc)
+krt_find_library(EBUR128 ebur128)
 find_path(EBUR128_INCLUDE_DIR ebur128.h REQUIRED)
 
 add_library(krt_audio STATIC

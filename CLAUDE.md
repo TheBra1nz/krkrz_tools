@@ -84,6 +84,11 @@ Windows: run from a VS 2022 Developer prompt (PowerShell: `Enter-VsDevShell` for
 `C:\Program Files\Microsoft Visual Studio\2022\Professional`). MSVC runtime and vcpkg triplet are
 static (`x64-windows-static`) so each tool ships as one exe.
 
+- vcpkg libraries without a CMake config file: use `krt_find_library(<PREFIX> <name>)` (`cmake/KrtFindLibrary.cmake`), not a
+  bare `find_library` — with Ninja Multi-Config that one finds `debug/lib` first and puts debug code into Release exes.
+- macOS: the minimum version is 11.0, set in both `CMakeLists.txt` (`CMAKE_OSX_DEPLOYMENT_TARGET`) and `triplets/*-osx.cmake`
+  (vcpkg libraries); change them together.
+
 `KRKRZ_BASE` (env) = folder containing `krkrz_dev`. Tools that reuse engine sources (xp3 / TLG / .sli …)
 must reference them from there instead of copying them — same convention as krkrz_android / krkrz_linux.
 

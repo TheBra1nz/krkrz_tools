@@ -36,7 +36,7 @@
         },
         {
             "name": "macos-x64",
-            "description": "macOS x64 / Intel (未検証)",
+            "description": "macOS x64 / Intel",
             "inherits": "default",
             "cacheVariables": { "VCPKG_TARGET_TRIPLET": "x64-osx" },
             "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin" }

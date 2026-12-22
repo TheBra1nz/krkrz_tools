@@ -6,8 +6,8 @@
 #---------------------------------------------------------------------------
 find_path(LIBTOMCRYPT_INCLUDE_DIR tomcrypt.h REQUIRED)
 find_path(LIBTOMMATH_INCLUDE_DIR tommath.h REQUIRED)
-find_library(LIBTOMCRYPT_LIBRARY tomcrypt REQUIRED)
-find_library(LIBTOMMATH_LIBRARY tommath REQUIRED)
+krt_find_library(LIBTOMCRYPT tomcrypt)
+krt_find_library(LIBTOMMATH tommath)
 
 add_library(krt_sig STATIC
     src/Signature.cpp

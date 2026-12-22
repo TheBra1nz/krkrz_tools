@@ -15,6 +15,11 @@ cmake_minimum_required(VERSION 3.21)
 
 include(${CMAKE_CURRENT_LIST_DIR}/cmake/KrtGui.cmake)   # KRT_GUI (vcpkg の部品を選ぶので project の前)
 
+# macOS: 動かせる最低の版。指定しないと、ビルドした Mac の版より古い macOS で起動しない。
+# vcpkg のライブラリは triplets/ の *-osx.cmake で同じ版に揃える (ほかの OS には影響しない)
+set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "macOS の最低の版")
+list(APPEND VCPKG_OVERLAY_TRIPLETS "${CMAKE_CURRENT_LIST_DIR}/triplets")
+
 project(krkrz_tools VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -68,6 +73,7 @@ add_subdirectory(external/clipparse EXCLUDE_FROM_ALL)
 
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 include(KrtTool)
+include(KrtFindLibrary)
 include(KrtLicenses)   # KRT_LICENSES_FILE
 
 #---------------------------------------------------------------------------
