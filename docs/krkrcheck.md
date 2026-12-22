@@ -20,7 +20,7 @@ krkrcheck --cli [<フォルダ>] [--key=<ini / 公開鍵>] [--json | --tsv] [--q
 - 明るい配色と暗い配色は OS の設定に従います
 
 配るときは exe を好きな名前にし、同じ名前の `.ini` を隣に置きます (必要なのはこの 2 つだけです)。
-画面を持つのは x64 の Windows 版です。x86 版は `--cli` だけで動きます (Linux / macOS の画面は未確認です)。
+画面は Windows x64、Linux x64、macOS (Intel) で確認済みです。Windows の x86 版は `--cli` だけで動きます。
 
 ## 終了コード (CLI)
 

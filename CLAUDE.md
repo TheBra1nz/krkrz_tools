@@ -42,7 +42,7 @@ Every tool is a native executable. The GUI is a native window: `libs/gui` — SD
   conditions, 50 ms smooth crossfade, `:` label expressions, give-up after 10 consecutive jumps), used for playback and
   the WAV «loop render» export. **Its float output must stay bit-identical to the engine's** — after touching it, build the
   engine's `WaveLoopManager.cpp` / `WaveSegmentQueue.cpp` with small stub headers and compare on random links / labels.
-  Known engine quirks: it loops forever on link-to-end + looping (we stop), and a crossfade read past the end mixes
+  Quirks of engines up to 2.6.5 (fixed later): it loops forever on link-to-end + looping (we stop), and a crossfade read past the end mixes
   uninitialised memory (we use zeros).
 - `libs/audio` (`krt_audio`) — WAV / Ogg Vorbis / Ogg Opus decode + encode (libvorbis, opusfile, libopusenc), loudness (libebur128), per-frame levels.
 - `libs/tlg` (`krt_tlg`) — TLG5 / TLG6 encode + decode, a standalone port of the engine's
