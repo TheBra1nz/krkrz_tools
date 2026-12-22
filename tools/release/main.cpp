@@ -14,14 +14,16 @@
 // CLI の終了コード: 0 = 成功 / 2 = 失敗
 //---------------------------------------------------------------------------
 #include <cstdio>
-#include <memory>
 
+#include "ReleaseScreen.h"
+#include "krt/app/CommandLine.h"
+#include "krt/app/Json.h"
+#include "krt/app/Progress.h"
 #include "krt/app/Text.h"
-#include "krt/app/ToolApp.h"
 #include "krt/release/Release.h"
 
 namespace fs = std::filesystem;
-using appserve::Json;
+using krt::Json;
 namespace rl = krt::release;
 
 #ifndef KRT_VERSION
@@ -129,68 +131,11 @@ int runCli(const CliSettings& cs, const std::vector<std::string>& args)
 	return 2;
 }
 
-// 画面向けの API
-class ReleaseModule : public appserve::IModule {
-public:
-	explicit ReleaseModule(krt::JobRunner& jobs) : jobs_(jobs) {}
-	const char* name() const override { return "krkrrelease"; }
-
-	void registerApi(appserve::ApiRegistry& reg) override
-	{
-		// exe を調べる (body: { exe, base })
-		reg.route("/api/release/inspect", appserve::Affinity::Any, [](const appserve::Request& req) {
-			Json b; Json::parse(req.body, b);
-			fs::path p = krt::toPath(b["exe"].asStr());
-			if (p.is_relative() && !b["base"].asStr().empty()) p = krt::toPath(b["base"].asStr()) / p;
-			rl::ExeInfo info;
-			std::string err;
-			if (!rl::inspect(p, info, err)) return appserve::Response::error(400, err);
-			return appserve::Response::json(infoToJson(krt::fromPath(p), info));
-		});
-		// 設定ファイルを読む (body: { file })
-		reg.route("/api/release/load", appserve::Affinity::Any, [](const appserve::Request& req) {
-			Json b; Json::parse(req.body, b);
-			std::string text;
-			if (!krt::readFile(krt::toPath(b["file"].asStr()), text)) return appserve::Response::error(400, "設定ファイルを開けません");
-			rl::Settings s;
-			std::string err;
-			if (!rl::settingsFromJsonText(text, s, err)) return appserve::Response::error(400, err);
-			return appserve::Response::json(Json::parse(rl::settingsToJsonText(s)));
-		});
-		// 設定ファイルに書く (body: { file, settings })
-		reg.route("/api/release/save", appserve::Affinity::Any, [](const appserve::Request& req) {
-			Json b; Json::parse(req.body, b);
-			rl::Settings s;
-			std::string err;
-			if (!rl::settingsFromJsonText(b["settings"].dump(), s, err)) return appserve::Response::error(400, err);
-			if (!rl::saveSettings(krt::toPath(b["file"].asStr()), s, err)) return appserve::Response::error(400, err);
-			return appserve::Response::json(Json::object());
-		});
-		// リリース (body: { settings, base, force })
-		reg.route("/api/release/run", [this](const appserve::Request& req) {
-			Json b; Json::parse(req.body, b);
-			rl::Settings s;
-			std::string err;
-			if (!rl::settingsFromJsonText(b["settings"].dump(), s, err)) return appserve::Response::error(400, err);
-			s.force = b["force"].asBool();
-			const fs::path base = krt::toPath(b["base"].asStr());
-			const bool started = jobs_.start("release", [s, base](krt::Progress& p) {
-				return resultToJson(rl::run(s, base, p));
-			});
-			if (!started) return appserve::Response::error(409, "実行中です");
-			return appserve::Response::json(jobs_.status());
-		});
-	}
-
-private:
-	krt::JobRunner& jobs_;
-};
-
 } // namespace
 
 int main(int argc, char** argv)
 {
-	krt::ToolApp tool({ "krkrrelease", "リリーサ", KRT_VERSION });
+	krt::CommandLine tool({ "krkrrelease", "リリーサ", KRT_VERSION });
 	CliSettings cs;
 	tool.addOption({ "force", "", "出力先・設定ファイルを上書きする",
 	                 [&cs](const std::string&) { cs.force = true; return true; } });
@@ -200,10 +145,10 @@ int main(int argc, char** argv)
 	                 [&cs](const std::string&) { cs.json = true; return true; } });
 	tool.addOption({ "quiet", "", "進捗を出さない",
 	                 [&cs](const std::string&) { cs.quiet = true; return true; } });
-	if (!tool.parseArgs(argc, argv)) return tool.exitCode();
+	if (!tool.parse(argc, argv)) return tool.exitCode();
 
 	if (tool.cli()) return runCli(cs, tool.args());
 
-	tool.addModule(std::make_unique<ReleaseModule>(tool.jobs()));
-	return tool.runGui();
+	ReleaseScreen screen(tool.args().empty() ? std::string() : tool.args().front());
+	return krt::gui::run(tool, screen);
 }

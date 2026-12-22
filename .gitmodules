@@ -7,3 +7,9 @@
 [submodule "external/clipparse"]
 	path = external/clipparse
 	url = https://github.com/wamsoft/clipparse.git
+[submodule "external/kzpocket"]
+	path = external/kzpocket
+	url = https://github.com/wamsoft/kzpocket.git
+[submodule "external/glyphware"]
+	path = external/glyphware
+	url = https://github.com/wamsoft/glyphware.git

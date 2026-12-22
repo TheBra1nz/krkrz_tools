@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <chrono>
-#include <ctime>
 #include <sstream>
 
 #include "krt/app/Progress.h"
@@ -14,7 +13,7 @@
 #endif
 
 namespace fs = std::filesystem;
-using appserve::Json;
+using krt::Json;
 
 namespace filecheck {
 
@@ -65,20 +64,6 @@ int64_t toUnixMs(fs::file_time_type t)
 	using namespace std::chrono;
 	const auto sys = time_point_cast<milliseconds>(t - fs::file_time_type::clock::now() + system_clock::now());
 	return sys.time_since_epoch().count();
-}
-
-std::string formatTime(int64_t unixMs)
-{
-	const std::time_t tt = (std::time_t)(unixMs / 1000);
-	std::tm tm{};
-#ifdef _WIN32
-	localtime_s(&tm, &tt);
-#else
-	localtime_r(&tt, &tm);
-#endif
-	char buf[32];
-	std::strftime(buf, sizeof(buf), "%Y/%m/%d %H:%M:%S", &tm);
-	return buf;
 }
 
 bool iequalsExt(const fs::path& p, const char* ext)
@@ -171,13 +156,13 @@ Report run(const fs::path& root, const std::string& publicKey, krt::Progress& pr
 		}
 		const int64_t mtime = toUnixMs(it->last_write_time(ec));
 		if (it->is_directory(ec)) {
-			rep.allList.push_back(formatTime(mtime) + "\t[directory]\t" + krt::fromPath(p));
+			rep.allList.push_back(krt::formatTime(mtime) + "\t[directory]\t" + krt::fromPath(p));
 			continue;
 		}
 		const int64_t size = (int64_t)it->file_size(ec);
 		char sizeBuf[32];
 		std::snprintf(sizeBuf, sizeof(sizeBuf), "%11lld", (long long)size);
-		rep.allList.push_back(formatTime(mtime) + "\t" + sizeBuf + "\t" + krt::fromPath(p));
+		rep.allList.push_back(krt::formatTime(mtime) + "\t" + sizeBuf + "\t" + krt::fromPath(p));
 		++rep.allFiles;
 		if ((rep.allFiles % 200) == 0)
 			progress.progress(-1.0, "走査中 (" + std::to_string(rep.allFiles) + " ファイル)");
@@ -264,7 +249,7 @@ std::string toTsv(const Report& r)
 {
 	std::string s = "名前\t日付\tサイズ\t結果\n";
 	for (const auto& e : r.entries) {
-		s += e.path + "\t" + formatTime(e.mtime) + "\t" + std::to_string(e.size) + "\t" + statusLabel(e.status);
+		s += e.path + "\t" + krt::formatTime(e.mtime) + "\t" + std::to_string(e.size) + "\t" + statusLabel(e.status);
 		if (!e.message.empty()) s += "\t" + e.message;
 		s += "\n";
 	}

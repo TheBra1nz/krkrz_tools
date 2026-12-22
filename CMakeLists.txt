@@ -1,9 +1,10 @@
 #---------------------------------------------------------------------------
 # krkrz_tools — 吉里吉里Z の標準ツール群
 #
-# 各ツールは «ブラウザを画面にするネイティブアプリ» (appserve) で、同じ処理を
-# コマンドラインからも呼べる。処理の本体は libs/ の共通ライブラリに置き、
-# GUI と CLI はその薄い入口にする。
+# 各ツールは画面とコマンドラインの両方から同じ処理を呼べる。処理の本体は libs/ の
+# 共通ライブラリに置き、GUI と CLI はその薄い入口にする。
+# 画面は、ネイティブのもの (libs/gui) へ順に移している途中で、移していないツールは
+# ブラウザを画面にする (appserve、libs/web)。
 #
 #   cmake --preset windows
 #   cmake --build --preset windows-rel
@@ -12,6 +13,8 @@
 # (外枠リポジトリ krkrz_android / krkrz_linux と同じ作法)。
 #---------------------------------------------------------------------------
 cmake_minimum_required(VERSION 3.21)
+
+include(${CMAKE_CURRENT_LIST_DIR}/cmake/KrtGui.cmake)   # KRT_GUI (vcpkg の部品を選ぶので project の前)
 
 project(krkrz_tools VERSION 0.1.0 LANGUAGES C CXX)
 
@@ -48,6 +51,17 @@ endif()
 set(APPSERVE_BUILD_APP OFF CACHE BOOL "" FORCE)
 add_subdirectory(external/appserve)
 
+#---------------------------------------------------------------------------
+# kzpocket (画面。SDL3 + PocketJS) と、その文字を扱う glyphware
+#---------------------------------------------------------------------------
+if(KRT_GUI_ENABLED)
+    set(GLYPHWARE_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(GLYPHWARE_INSTALL OFF CACHE BOOL "" FORCE)
+    find_package(SDL3 CONFIG REQUIRED)
+    add_subdirectory(external/glyphware EXCLUDE_FROM_ALL)
+    add_subdirectory(external/kzpocket EXCLUDE_FROM_ALL)
+endif()
+
 # psdparse / clipparse (PSD・CLIP STUDIO の読み込みと合成)
 add_subdirectory(external/psdparse EXCLUDE_FROM_ALL)
 set(CLIPPARSE_BUILD_CLI OFF CACHE BOOL "" FORCE)
@@ -60,6 +74,8 @@ include(KrtTool)
 # 共通ライブラリとツール
 #---------------------------------------------------------------------------
 add_subdirectory(libs/app)
+add_subdirectory(libs/web)
+add_subdirectory(libs/gui)
 add_subdirectory(libs/sig)
 add_subdirectory(libs/xp3)
 add_subdirectory(libs/loop)

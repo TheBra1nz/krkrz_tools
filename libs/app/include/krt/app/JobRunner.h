@@ -1,24 +1,16 @@
 //---------------------------------------------------------------------------
-// JobRunner — GUI で長い処理を 1 本ずつ別スレッドで回す
+// JobRunner — 画面から長い処理を 1 つずつ別スレッドで回す
 //
-// appserve のハンドラはメインスレッドで動くので、重い処理をそのまま
-// 呼ぶと画面からの他のリクエストが止まる。ここで処理を別スレッドへ出し、
-// 進捗とログを SSE で配信する。
+//   auto rep = std::make_shared<Report>();
+//   jobs.start([=](Progress& p) { *rep = run(root, p); },
+//              [=](const JobResult& r) { ... });       // 終わったあと。メインスレッドで呼ばれる
 //
-//   API:
-//     GET  /api/job          … 現在の状態 (state / name / ratio / message / result / error)
-//     POST /api/job/cancel   … 中断を求める
-//   SSE:
-//     job  … 状態が変わるたび (進捗は 50ms 以上の間隔に間引く)
-//     joblog … 処理が出したログ 1 行ずつ
-//
-// state は "idle" / "running" / "done" / "failed" / "canceled"。
+// 処理の中から画面の状態に触らないこと。結果は上のように共有の入れ物へ書き、
+// 終わったあとの関数 (poll() から呼ばれる) で受け取る。
 //---------------------------------------------------------------------------
 #pragma once
-#include <appserve/appserve.h>
 #include <atomic>
 #include <functional>
-#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -26,43 +18,48 @@
 
 namespace krt {
 
-class JobRunner : public appserve::IModule {
+struct JobResult {
+	bool        ok = false;        ///< 例外を出さずに終わった (中断を含む)
+	bool        canceled = false;  ///< 中断を求められていた
+	std::string error;             ///< 例外の内容
+};
+
+class JobRunner {
 public:
-	/// 処理本体。結果は JSON で返す (画面がそのまま使う)。例外は失敗として扱う
-	using Work = std::function<appserve::Json(Progress&)>;
+	using Work = std::function<void(Progress&)>;
+	using Done = std::function<void(const JobResult&)>;
 
 	JobRunner() = default;
-	~JobRunner() override;
-
-	const char* name() const override { return "krt.job"; }
-	void registerApi(appserve::ApiRegistry& reg) override;
-	void onStart(appserve::App& app) override { app_ = &app; }
-	void onShutdown() override;
+	/// 動いていれば中断を求めて待つ (done は呼ばない)
+	~JobRunner();
+	JobRunner(const JobRunner&) = delete;
+	JobRunner& operator=(const JobRunner&) = delete;
 
 	/// 処理を始める。既に動いていれば false
-	bool start(const std::string& name, Work work);
+	bool start(Work work, Done done);
+	void cancel() { cancel_ = true; }
+	bool canceling() const { return running_ && cancel_; }
+	/// start してから done を呼ぶまで true
 	bool running() const { return running_; }
 
-	/// 現在の状態 (GET /api/job と同じもの)
-	appserve::Json status() const;
+	/// メインスレッドから繰り返し呼ぶ。処理が終わっていれば done を呼んで true
+	bool poll();
+
+	/// 進み具合 (0..1。不明なら負) と説明
+	void progress(double& ratio, std::string& message) const;
 
 private:
 	class Sink;
-	void publish(bool force);
-	void join();
 
-	appserve::App*      app_ = nullptr;
-	mutable std::mutex  mu_;
-	std::thread         thread_;
-	std::atomic<bool>   running_{false};
-	std::atomic<bool>   cancel_{false};
-	std::string         state_ = "idle";
-	std::string         name_;
-	double              ratio_ = -1.0;
-	std::string         message_;
-	appserve::Json      result_;
-	std::string         error_;
-	long long           lastPublishMs_ = 0;
+	mutable std::mutex mu_;
+	std::thread        thread_;
+	std::atomic<bool>  cancel_{false};
+	std::atomic<bool>  finished_{false};
+	bool               running_ = false;   // メインスレッドだけが触る
+	double             ratio_ = -1.0;
+	std::string        message_;
+	JobResult          result_;
+	Done               done_;
 };
 
 } // namespace krt

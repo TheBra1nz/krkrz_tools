@@ -14,6 +14,12 @@ krkraudio --cli loudness <ファイル>...
 krkraudio --cli lipsync  <ファイル> [--fps=30] [--format=json|csv] [--out=FILE]
 ```
 
+## 画面
+
+- ファイルは «追加…» で選ぶか、窓へ落とします。形式・長さ・ゲイン・`.sli` の有無を一覧に出します
+- «変換»・«音量の測定»・«口パク用の音量» をタブで切り替えます。口パク用の音量は一覧の先頭のファイルが対象です
+- 出力フォルダが空なら、元のファイルと同じフォルダに書きます
+
 ## 動作
 
 - 入力は WAV (PCM 8/16/24/32bit・float)、Ogg Vorbis、Ogg Opus です。出力は Ogg Vorbis / Ogg Opus / WAV です

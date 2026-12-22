@@ -15,6 +15,12 @@ krkrimg --cli convert <ファイル>... [--opaque=tlg5|tlg6|png|bmp|jpg]
 krkrimg --cli layers  <PSD / CLIP>... [--format=png|tlg5|tlg6] [--hidden] [--out=DIR] [--force]
 ```
 
+## 画面
+
+- ファイルは «追加…» で選ぶか、窓へ落とします。大きさ・透明部分の有無・マスク・レイヤの枚数を一覧に出します
+- 画面で行うのは変換です。レイヤの書き出しは `--cli layers` を使います
+- 出力フォルダの相対パスは、元のファイルのフォルダから数えます
+
 ## 動作
 
 - 入力は BMP / PNG / JPEG / TLG5 / TLG6 / PSD / CLIP STUDIO (.clip) です。PSD と CLIP はレイヤから合成します

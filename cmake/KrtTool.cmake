@@ -1,8 +1,10 @@
 #---------------------------------------------------------------------------
 # krt_add_tool(<target> SOURCES <src...> [WEB_DIR <dir>] [LIBS <lib...>])
 #
-# ツール 1 本 (exe) を作る。画面 (web/) は次の 3 つを 1 つのフォルダへ
-# 集めてから exe に埋め込む:
+# ツール 1 本 (exe) を作る。画面は libs/gui (krt_gui) のものを使う。
+#
+# WEB_DIR を渡すと、代わりにブラウザの画面 (appserve、krt_web) にする。画面 (web/) は次の
+# 3 つを 1 つのフォルダへ集めてから exe に埋め込む:
 #
 #   lib/appserve.js   … appserve の JS ランタイム (external/appserve/web/lib)
 #   common/           … 全ツール共通の部品 (web/common: krt.js / krt.css)
@@ -28,6 +30,11 @@ function(krt_add_tool target)
 
     add_executable(${target} ${KAT_SOURCES})
     target_link_libraries(${target} PRIVATE krt_app ${KAT_LIBS})
+    if(KAT_WEB_DIR)
+        target_link_libraries(${target} PRIVATE krt_web)
+    else()
+        target_link_libraries(${target} PRIVATE krt_gui)
+    endif()
 
     if(KAT_WEB_DIR)
         set(_stage "${CMAKE_CURRENT_BINARY_DIR}/web")

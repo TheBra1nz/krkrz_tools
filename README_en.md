@@ -1,4 +1,4 @@
-<!-- source_hash: 7bdf40b6e01e -->
+<!-- source_hash: ffb95a234908 -->
 # krkrz_tools — Kirikiri Z standard tools
 
 [日本語](README.md) | English
@@ -7,8 +7,9 @@ The standard tool set for Kirikiri Z (吉里吉里Z). It replaces the standard t
 (built with C++Builder, Windows only).
 
 - Runs on **Windows / Linux / macOS** (on macOS only Intel has been confirmed; Apple Silicon has not been confirmed)
-- Each tool is a **native app that uses the browser as its screen** ([appserve](https://github.com/wamsoft/appserve)).
-  On startup it runs a local HTTP server and opens its screen in a browser app window
+- The tools open **their own window** (SDL3 + [kzpocket](https://github.com/wamsoft/kzpocket)). Only `krkrloop` **uses
+  the browser as its screen** ([appserve](https://github.com/wamsoft/appserve): a local HTTP server and a browser app
+  window)
 - **Every tool also runs from the command line** (`--cli`). The GUI and the CLI call the same processing
 - Compatible with the formats of the old tools (public keys, `.sig`, signatures embedded in the exe, ini files and so on)
 
@@ -88,7 +89,7 @@ output is byte-identical to the engine's.
 
 - `--cli` … processes without opening the screen, then exits
 - Options that take a value are written in the form **`--name=value`** (`--key=public.txt`)
-- `--help` shows the list. `--port=N` / `--browser=none` and so on are appserve startup options (see `--help`)
+- `--help` shows the list. `krkrloop` also takes the appserve startup options such as `--port=N` / `--browser=none`
 
 ## Requirements
 
@@ -96,6 +97,8 @@ output is byte-identical to the engine's.
 - Ninja
 - [vcpkg](https://github.com/microsoft/vcpkg) — set the environment variable `VCPKG_ROOT` to where it is installed
 - Windows: Visual Studio 2022 (run from its Developer Command Prompt)
+- For the tools with their own window: [bun](https://bun.sh/) and Rust (cargo). Without them those tools are built
+  as CLI-only exes (`KRT_GUI`; see [docs/gui.md](docs/gui.md), Japanese). On Windows only x64 is supported
 
 ## Build
 
@@ -105,7 +108,7 @@ cmake --preset windows          # linux / macos (Apple Silicon) / macos-x64 (Int
 cmake --build --preset windows-rel
 ```
 
-The output is `build/<preset>/tools/<tool>/Release/<tool>.exe`. The screen (web/) is embedded in the
+The output is `build/<preset>/tools/<tool>/Release/<tool>.exe`. The screen is embedded in the
 exe, so a single exe is all you need. On Windows the MSVC runtime and the vcpkg dependency libraries
 are linked statically (triplet `x64-windows-static`).
 
@@ -121,10 +124,15 @@ tool uses the engine sources directly yet, so the build also works without it.
 
 ```
 external/appserve   Browser UI framework (submodule)
+external/kzpocket   Native screens (submodule; runs a PocketJS UI on SDL3)
+external/glyphware  Text of the native screens (submodule)
 external/psdparse   PSD loading and compositing (submodule)
 external/clipparse  CLIP STUDIO (.clip) loading and compositing (submodule; fetches sqlite with FetchContent)
 cmake/KrtTool.cmake krt_add_tool(): the tool exe + embedding of the screen
-libs/app            Common frame (GUI / CLI dispatch, running long jobs with progress, path conversion)
+cmake/KrtGui.cmake  KRT_GUI (whether to include the native screens)
+libs/app            Common frame (command line parsing, running long jobs with progress, JSON, path conversion)
+libs/gui            Native screens (docs/gui.md)
+libs/web            Browser screens (appserve)
 libs/sig            Digital signatures (verification, key generation, signing)
 libs/xp3            xp3 archive reading and writing
 libs/loop           Loop information (.sli) reading and writing
@@ -132,8 +140,9 @@ libs/audio          Sound reading and writing (WAV / Vorbis / Opus), loudness an
 libs/tlg            TLG5 / TLG6 reading and writing (port of the engine's SaveTLG5/6 and LoadTLG)
 libs/image          Image reading and writing (BMP / PNG / JPEG / TLG / PSD / CLIP), the same preprocessing as the old krkrtpc, layer export
 libs/release        Makes the exe for distribution (PE resource rewriting, security settings, binding, signing; Windows only)
-web/common          Screen parts shared by all tools (krt.js / krt.css: folder and file pickers and more)
-tools/<tool>/       main.cpp (CLI + API) and web/ (screen)
+web/common          Shared parts of the browser screens (krt.js / krt.css: folder and file pickers and more)
+tools/<tool>/       main.cpp (CLI) and the screen (<Name>Screen.cpp, or the API and web/ for the browser)
+tests/baseline.py   Records and compares the CLI behaviour
 docs/               Description of each tool
 ```
 

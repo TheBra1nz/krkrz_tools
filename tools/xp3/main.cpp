@@ -15,15 +15,17 @@
 // CLI の終了コード: 0 = 成功 / 1 = verify で壊れたファイルあり / 2 = 失敗
 //---------------------------------------------------------------------------
 #include <cstdio>
-#include <map>
-#include <memory>
 
+#include "Xp3Screen.h"
+#include "Xp3Tool.h"
+#include "krt/app/CommandLine.h"
+#include "krt/app/Json.h"
+#include "krt/app/Progress.h"
 #include "krt/app/Text.h"
-#include "krt/app/ToolApp.h"
 #include "krt/xp3/Xp3.h"
 
 namespace fs = std::filesystem;
-using appserve::Json;
+using krt::Json;
 namespace xp3 = krt::xp3;
 
 #ifndef KRT_VERSION
@@ -37,80 +39,6 @@ struct Settings {
 	bool protect = false, noCompressIndex = false, noSizeLimit = false, json = false, quiet = false;
 	int64_t sizeLimitKB = -1;
 };
-
-fs::path defaultOutput(const fs::path& dir)
-{
-	fs::path d = dir;
-	if (!d.has_filename()) d = d.parent_path();   // 末尾の区切りを落とす
-	return d.parent_path() / (d.filename().native() + fs::path(".xp3").native());
-}
-
-// 展開して書き出す。protected は飛ばす
-Json extractAll(const xp3::Archive& arc, const fs::path& dir, krt::Progress& p)
-{
-	Json arr = Json::array();
-	const auto& es = arc.entries();
-	int skipped = 0, failed = 0, ok = 0;
-	for (size_t i = 0; i < es.size(); ++i) {
-		if (p.canceled()) break;
-		const auto& e = es[i];
-		p.progress((double)i / (double)es.size(), e.name);
-		Json o = Json::object();
-		o.set("name", Json(e.name));
-		// 展開プロテクトの付いたアーカイブの先頭にある警告文 ("$$$ ..." で始まる名前) も展開しない
-		if (e.isProtected() || (arc.anyProtected() && e.name.rfind("$$$ ", 0) == 0)) {
-			o.set("status", Json("protected"));
-			++skipped;
-		} else {
-			std::string data, err;
-			const fs::path dst = dir / krt::toPath(e.name);
-			std::error_code ec;
-			fs::create_directories(dst.parent_path(), ec);
-			if (!arc.read(e, data, err) || !krt::writeFile(dst, data)) {
-				o.set("status", Json("error"));
-				o.set("message", Json(err.empty() ? "書き込めません" : err));
-				++failed;
-			} else {
-				o.set("status", Json("ok"));
-				++ok;
-			}
-		}
-		arr.push(std::move(o));
-	}
-	p.progress(1.0, "完了");
-	Json j = Json::object();
-	j.set("entries", std::move(arr));
-	j.set("ok", Json(ok));
-	j.set("protected", Json(skipped));
-	j.set("failed", Json(failed));
-	return j;
-}
-
-Json verifyAll(const xp3::Archive& arc, krt::Progress& p)
-{
-	Json arr = Json::array();
-	const auto& es = arc.entries();
-	int ok = 0, bad = 0;
-	for (size_t i = 0; i < es.size(); ++i) {
-		if (p.canceled()) break;
-		p.progress((double)i / (double)es.size(), es[i].name);
-		std::string data, err;
-		const bool good = arc.read(es[i], data, err);
-		good ? ++ok : ++bad;
-		if (!good) {
-			Json o = Json::object();
-			o.set("name", Json(es[i].name));
-			o.set("message", Json(err));
-			arr.push(std::move(o));
-		}
-	}
-	p.progress(1.0, "完了");
-	Json j = Json::object();
-	j.set("ok", Json(ok));
-	j.set("broken", Json(bad));
-	j.set("errors", std::move(arr));
-	return j;
-}
 
 Json listJson(const xp3::Archive& arc)
 {
@@ -177,7 +105,7 @@ int runCli(const Settings& s, const std::vector<std::string>& args)
 			// 出力: --out > プロファイルの OutputFileName (.xp3 のとき) > «フォルダ名.xp3»
 			fs::path out = !s.out.empty() ? krt::toPath(s.out)
 				: (!rpfOut.empty() && krt::toPath(rpfOut).extension() == ".xp3") ? krt::toPath(rpfOut)
-				: defaultOutput(target);
+				: xp3tool::defaultOutput(target);
 			if (!s.saveRpf.empty() && !xp3::saveRpf(krt::toPath(s.saveRpf), opt, krt::fromPath(out), err)) {
 				std::fprintf(stderr, "error: %s\n", err.c_str());
 				return 2;
@@ -208,7 +136,7 @@ int runCli(const Settings& s, const std::vector<std::string>& args)
 		}
 		if (cmd == "extract") {
 			const fs::path dir = s.out.empty() ? target.parent_path() / target.stem() : krt::toPath(s.out);
-			const Json j = extractAll(arc, dir, progress);
+			const Json j = xp3tool::extractAll(arc, dir, progress);
 			progress.finish();
 			if (s.json) std::printf("%s\n", j.dump(1).c_str());
 			else std::printf("%s: 展開 %lld / プロテクトで除外 %lld / 失敗 %lld\n", krt::fromPath(dir).c_str(),
@@ -216,7 +144,7 @@ int runCli(const Settings& s, const std::vector<std::string>& args)
 			return j["failed"].asInt() ? 2 : 0;
 		}
 		if (cmd == "verify") {
-			const Json j = verifyAll(arc, progress);
+			const Json j = xp3tool::verifyAll(arc, progress);
 			progress.finish();
 			if (s.json) std::printf("%s\n", j.dump(1).c_str());
 			else {
@@ -235,130 +163,11 @@ int runCli(const Settings& s, const std::vector<std::string>& args)
 	}
 }
 
-// 画面向けの API
-class Xp3Module : public appserve::IModule {
-public:
-	explicit Xp3Module(krt::JobRunner& jobs) : jobs_(jobs) {}
-	const char* name() const override { return "krkrxp3"; }
-
-	void registerApi(appserve::ApiRegistry& reg) override
-	{
-		// フォルダの中の拡張子と既定の扱い + プロファイル (body: { dir })
-		reg.route("/api/xp3/scan", appserve::Affinity::Any, [](const appserve::Request& req) {
-			Json b; Json::parse(req.body, b);
-			const fs::path dir = krt::toPath(b["dir"].asStr());
-			xp3::PackOptions opt = xp3::PackOptions::defaults();
-			std::string rpfOut, err;
-			const fs::path rpf = dir / "default.rpf";
-			std::error_code ec;
-			const bool hasRpf = fs::exists(rpf, ec) && xp3::loadRpf(rpf, opt, &rpfOut, err);
-			struct Stat { long long count = 0, bytes = 0; };
-			std::map<std::string, Stat> exts;
-			auto it = fs::recursive_directory_iterator(dir, fs::directory_options::skip_permission_denied, ec);
-			if (ec) return appserve::Response::error(400, "フォルダを開けません");
-			for (; it != fs::recursive_directory_iterator(); it.increment(ec)) {
-				if (ec) break;
-				const std::string fname = krt::fromPath(it->path().filename());
-				if (it->is_directory(ec)) {
-					if ((!fname.empty() && fname[0] == '.') || fname == "CVS") it.disable_recursion_pending();
-					continue;
-				}
-				if (!fname.empty() && fname[0] == '.') continue;
-				std::string ext = krt::fromPath(it->path().extension());
-				for (auto& c : ext) c = (char)std::tolower((unsigned char)c);
-				auto& st = exts[ext];
-				++st.count;
-				st.bytes += (long long)it->file_size(ec);
-			}
-			Json arr = Json::array();
-			for (const auto& [ext, st] : exts) {
-				Json o = Json::object();
-				o.set("ext", Json(ext));
-				o.set("count", Json(st.count));
-				o.set("bytes", Json(st.bytes));
-				const auto a = opt.classify(ext);
-				o.set("action", Json(a == xp3::Action::Compress ? "compress" : a == xp3::Action::Store ? "store" : "discard"));
-				arr.push(std::move(o));
-			}
-			Json j = Json::object();
-			j.set("exts", std::move(arr));
-			j.set("rpf", Json(hasRpf ? krt::fromPath(rpf) : std::string()));
-			j.set("output", Json(!rpfOut.empty() && krt::toPath(rpfOut).extension() == ".xp3" ? rpfOut : krt::fromPath(defaultOutput(dir))));
-			j.set("protect", Json(opt.protect));
-			j.set("compressIndex", Json(opt.compressIndex));
-			j.set("doLimit", Json(opt.doCompressSizeLimit));
-			j.set("limitKB", Json((long long)opt.compressSizeLimitKB));
-			return appserve::Response::json(j);
-		});
-
-		// 作成 (body: { dir, out, actions: {ext: action}, protect, compressIndex, doLimit, limitKB, saveRpf })
-		reg.route("/api/xp3/pack", [this](const appserve::Request& req) {
-			Json b; Json::parse(req.body, b);
-			const fs::path dir = krt::toPath(b["dir"].asStr());
-			const fs::path out = krt::toPath(b["out"].asStr());
-			xp3::PackOptions opt;
-			const Json& acts = b["actions"];
-			if (acts.isObj()) {
-				for (const auto& [k, v] : acts.members()) {
-					const std::string a = v.asStr();
-					(a == "compress" ? opt.compress : a == "discard" ? opt.discard : opt.store).insert(k);
-				}
-			}
-			opt.protect = b["protect"].asBool();
-			opt.compressIndex = b["compressIndex"].asBool(true);
-			opt.doCompressSizeLimit = b["doLimit"].asBool(true);
-			opt.compressSizeLimitKB = (uint64_t)b["limitKB"].asInt(1024);
-			if (b["saveRpf"].asBool()) {
-				std::string err;
-				if (!xp3::saveRpf(dir / "default.rpf", opt, krt::fromPath(out), err))
-					return appserve::Response::error(400, err);
-			}
-			const bool started = jobs_.start("pack", [dir, out, opt](krt::Progress& p) {
-				return packResultJson(xp3::pack(dir, out, opt, p), out);
-			});
-			if (!started) return appserve::Response::error(409, "実行中です");
-			return appserve::Response::json(jobs_.status());
-		});
-
-		// 一覧 (body: { file })
-		reg.route("/api/xp3/list", appserve::Affinity::Any, [](const appserve::Request& req) {
-			Json b; Json::parse(req.body, b);
-			xp3::Archive arc;
-			std::string err;
-			if (!arc.open(krt::toPath(b["file"].asStr()), err)) return appserve::Response::error(400, err);
-			return appserve::Response::json(listJson(arc));
-		});
-
-		// 検証 / 展開 (body: { file, dir })
-		reg.route("/api/xp3/verify", [this](const appserve::Request& req) { return startArc(req, false); });
-		reg.route("/api/xp3/extract", [this](const appserve::Request& req) { return startArc(req, true); });
-	}
-
-private:
-	appserve::Response startArc(const appserve::Request& req, bool extract)
-	{
-		Json b; Json::parse(req.body, b);
-		auto arc = std::make_shared<xp3::Archive>();
-		std::string err;
-		if (!arc->open(krt::toPath(b["file"].asStr()), err)) return appserve::Response::error(400, err);
-		const fs::path dir = krt::toPath(b["dir"].asStr());
-		const bool started = jobs_.start(extract ? "extract" : "verify", [arc, dir, extract](krt::Progress& p) {
-			Json j = extract ? extractAll(*arc, dir, p) : verifyAll(*arc, p);
-			j.set("mode", Json(extract ? "extract" : "verify"));
-			return j;
-		});
-		if (!started) return appserve::Response::error(409, "実行中です");
-		return appserve::Response::json(jobs_.status());
-	}
-
-	krt::JobRunner& jobs_;
-};
-
 } // namespace
 
 int main(int argc, char** argv)
 {
-	krt::ToolApp tool({ "krkrxp3", "xp3 アーカイブツール", KRT_VERSION });
+	krt::CommandLine tool({ "krkrxp3", "xp3 アーカイブツール", KRT_VERSION });
 	Settings s;
 	tool.addOption({ "out", "PATH", "出力先 (pack: xp3 ファイル / extract: フォルダ)",
 	                 [&s](const std::string& v) { s.out = v; return true; } });
@@ -378,10 +187,10 @@ int main(int argc, char** argv)
 	                 [&s](const std::string&) { s.json = true; return true; } });
 	tool.addOption({ "quiet", "", "進捗を出さない",
 	                 [&s](const std::string&) { s.quiet = true; return true; } });
-	if (!tool.parseArgs(argc, argv)) return tool.exitCode();
+	if (!tool.parse(argc, argv)) return tool.exitCode();
 
 	if (tool.cli()) return runCli(s, tool.args());
 
-	tool.addModule(std::make_unique<Xp3Module>(tool.jobs()));
-	return tool.runGui();
+	Xp3Screen screen(tool.args());
+	return krt::gui::run(tool, screen);
 }

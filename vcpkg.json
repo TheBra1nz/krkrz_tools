@@ -13,5 +13,22 @@
         "libebur128",
         "libpng",
         "libjpeg-turbo"
-    ]
+    ],
+    "features": {
+        "gui": {
+            "description": "ツールの画面 (libs/gui)",
+            "dependencies": [
+                { "name": "freetype", "default-features": false, "features": ["png", "zlib"] },
+                "harfbuzz",
+                {
+                    "name": "sdl3",
+                    "default-features": false,
+                    "features": [
+                        { "name": "x11", "platform": "linux" },
+                        { "name": "wayland", "platform": "linux" }
+                    ]
+                }
+            ]
+        }
+    }
 }

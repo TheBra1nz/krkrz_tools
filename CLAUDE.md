@@ -8,8 +8,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 (krdevui.dll + krkrrel / krkrsign / krkrtpc / krkrlt …, C++Builder, Windows only). The plan and progress
 live in the umbrella repo: `krkrz_dev/TODO-tools.md` (SSOT — update it when a phase / tool lands).
 
-Every tool is a native executable whose GUI is a browser window ([appserve](external/appserve): localhost
-HTTP + SSE + browser app-mode window). **Every tool must also run headless from the command line**
+Every tool is a native executable. The GUIs are being moved from a browser window to a native one (plan and
+status: `krkrz_dev/TODO-tools-native.md`), so two kinds coexist:
+
+- **native** (every tool but `krkrloop`): `libs/gui` — SDL3 + [kzpocket](external/kzpocket) (PocketJS). See `docs/gui.md`.
+- **browser** (`krkrloop`): `libs/web` — [appserve](external/appserve), localhost HTTP + SSE + app-mode window.
+
+**Every tool must also run headless from the command line**
 (`--cli`), and the GUI and CLI must call the same processing code — never put logic only in the GUI.
 
 ## Layout
@@ -17,13 +22,26 @@ HTTP + SSE + browser app-mode window). **Every tool must also run headless from 
 - `external/psdparse`, `external/clipparse` — submodules (wamsoft), pinned to the same commits krkrz_dev uses.
 - `external/appserve` — submodule (wamsoft/appserve). Zero external deps, C++17. Read its `CLAUDE.md` /
   `docs/DESIGN.md` before changing how tools use it. Do not fork behaviour into this repo; fix appserve upstream.
-- `cmake/KrtTool.cmake` — `krt_add_tool(<target> SOURCES … WEB_DIR … LIBS …)`. Stages
+- `external/kzpocket`, `external/glyphware` — submodules (wamsoft), pinned. Do not patch them here; fix upstream.
+  When bumping kzpocket, re-check the screens (its ABI is not frozen).
+- `cmake/KrtGui.cmake` — `KRT_GUI` = `AUTO` / `ON` / `OFF`, resolved **before** `project()` because it selects the
+  vcpkg `gui` feature. Without a GUI, `libs/gui` links `Stub.cpp` and the exe is CLI only (x86 / arm64 Windows).
+- `cmake/KrtTool.cmake` — `krt_add_tool(<target> SOURCES … [WEB_DIR …] LIBS …)`. Links `krt_gui`; with `WEB_DIR` it
+  links `krt_web` instead, stages
   `appserve/web/lib` + `web/common` + the tool's `web/` into `build/…/tools/<tool>/web` at configure
   time (source files are CMAKE_CONFIGURE_DEPENDS, so edits re-stage on the next build) and embeds it.
-- `libs/app` (`krt_app`) — `ToolApp` (adds `--cli`, `/api/app/info`, fs module, JobRunner),
-  `JobRunner` (one background job; `/api/job`, `/api/job/cancel`, SSE `job` / `joblog`),
+- `libs/app` (`krt_app`, no GUI dependency) — `CommandLine` (`--cli`, `--help`, option parsing), `JobRunner` (one
+  background job; the completion callback runs on the main thread from `poll()`), `Json` (same implementation as
+  appserve's — keep it, `--json` output depends on its formatting),
   `Progress` (the only interface processing code talks to; `ConsoleProgress` for CLI), `Text.h`
   (UTF-8 ⇔ `std::filesystem::path`; **always** convert through `krt::toPath` / `krt::fromPath`).
+- `libs/gui` (`krt_gui`) — `Screen` / `View` / `Host` (what tools use), `Gui.cpp` (all layout, focus, scrolling, text
+  editing; no SDL), `App.cpp` (SDL window, events, `--snapshot` / `--step`), `UiLayer.cpp` (kzpocket). `ui/main.tsx`
+  only draws the boxes C++ sends and returns pressed ids, so adding a tool needs no TSX. `FileList.h` / `InfoCache.h` =
+  file list with background-read info, shared by the converters. After editing `ui/`, rebuild
+  `data/krtools.pkb` with `external/kzpocket/tools/build_ui.sh` and commit it.
+- `libs/web` (`krt_web`) — `krt::web::ToolApp` / `krt::web::JobRunner` for tools that still use appserve (`/api/app/info`,
+  `/api/job`, `/api/job/cancel`, SSE `job` / `joblog`, fs module).
 - `libs/sig` (`krt_sig`) — signatures (libtomcrypt / libtommath from vcpkg).
 - `libs/xp3` (`krt_xp3`) — xp3 read / write (zlib from vcpkg).
 - `libs/loop` (`krt_loop`) — `.sli` loop info; the parser is a port of the engine's `WaveLoopManager::ReadInformation` (keep it rejecting exactly what the engine rejects, incl. non-UTF-8 label names).
@@ -42,7 +60,7 @@ HTTP + SSE + browser app-mode window). **Every tool must also run headless from 
   `GetNearestEvent` / `EvalLabelExpression` (link order, conditions, 50 ms smooth crossfade, `:` label
   expressions, give-up after 10 consecutive jumps). Keep it behaving exactly like the engine. Can be
   exercised headlessly in Node by stubbing `AudioWorkletProcessor` / `registerProcessor` / `sampleRate`.
-- `web/common` — shared UI (`krt.js`: init, job watching, folder / file picker; `krt.css`).
+- `web/common` — shared UI of the browser tools (`krt.js`: init, job watching, folder / file picker; `krt.css`).
 - `libs/release` (`krt_release`, **Windows only**, built under `if(WIN32)`) — the releaser: copies an engine exe and
   rewrites resources with `BeginUpdateResource`/`UpdateResource` (options: WINVER `TEXT/139` — absent in the exe when
   the engine's option area is empty, so it is added; SDL `BINARY/CONFIG.CF`, merged with the engine's defaults; values
@@ -50,7 +68,9 @@ HTTP + SSE + browser app-mode window). **Every tool must also run headless from 
   `RT_VERSION`), patches `-- TVPSystemSecurityOptions name(n):... --` digits in place, then copies or binds the xp3
   (16-byte aligned after the PE image) and signs last. Kind detection: `TEXT` resources present = WINVER, else
   `BINARY` = SDL. Design: krkrz_dev `src/core/doc/ReleaseEmbedding.md`.
-- `tools/<name>/` — `main.cpp` (options, CLI path, `IModule` with the tool's API) + `web/`.
+- `tools/<name>/` — native: `main.cpp` (options, CLI path) + `<Name>Screen.cpp`, plus the processing both call when it
+  does not belong in a library (`xp3/Xp3Tool`, `audio/Convert`, `image/Convert`); browser: `main.cpp` (options, CLI path,
+  `IModule` with the tool's API) + `web/`.
 
 ## Build
 
@@ -87,7 +107,7 @@ must reference them from there instead of copying them — same convention as kr
 
 ## Conventions
 
-- Option values are passed as `--name=value` (appserve's parser; `--name value` does not work).
+- Option values are passed as `--name=value` (`--name value` does not work).
 - CLI exit codes: 0 = success, 1 = check found problems (broken etc.), 2 = error / could not process.
 - Long work runs through `JobRunner::start` with a `Progress&`; handlers that may block use
   `Affinity::Any` or a job — never block the main-thread handler queue.
@@ -97,10 +117,10 @@ must reference them from there instead of copying them — same convention as kr
 
 ## Testing
 
-No automated test suite yet. Verify each tool both ways:
-
-- CLI: run `<tool> --cli …` against a scratch folder and check output / exit code.
-- GUI: start with `--browser=none --port=<N> --idle-timeout=0`, open the printed URL in a browser,
+- CLI: `python tests/baseline.py record / compare` runs every tool's CLI on generated fixtures and compares output, exit
+  codes and written files against a recording made with the exes before your change. Use the same `--work` for both.
+- Native GUI: `--snapshot=<bmp>` + `--step=…` (docs/gui.md) prints the screen state as JSON; then open the real window once.
+- Browser GUI: start with `--browser=none --port=<N> --idle-timeout=0`, open the printed URL in a browser,
   drive it, then stop the process **by PID** (never by image name — other sessions may be running tools).
 - Engine cross-check (signatures): copy `sigcheck.dll` next to a krkrz64 build, run it with a
   `startup.tjs` that calls `Window.checkSignature(file, publicKey, info)` and logs `onCheckSignatureDone`.

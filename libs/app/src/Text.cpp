@@ -1,5 +1,9 @@
 #include "krt/app/Text.h"
 
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <ctime>
 #include <fstream>
 #include <iterator>
 
@@ -68,6 +72,40 @@ bool writeFile(const fs::path& p, const std::string& data)
 	if (!f) return false;
 	f.write(data.data(), (std::streamsize)data.size());
 	return (bool)f;
+}
+
+bool parseNumber(const std::string& s, double& out)
+{
+	const std::string t = trim(s);
+	char* end = nullptr;
+	const double v = std::strtod(t.c_str(), &end);
+	if (t.empty() || *end || !std::isfinite(v)) return false;
+	out = v;
+	return true;
+}
+
+std::string formatSize(int64_t n)
+{
+	char buf[32];
+	if (n < 1024) std::snprintf(buf, sizeof(buf), "%lld B", (long long)n);
+	else if (n < 1024 * 1024) std::snprintf(buf, sizeof(buf), "%.1f KB", n / 1024.0);
+	else if (n < 1024LL * 1024 * 1024) std::snprintf(buf, sizeof(buf), "%.1f MB", n / 1024.0 / 1024.0);
+	else std::snprintf(buf, sizeof(buf), "%.2f GB", n / 1024.0 / 1024.0 / 1024.0);
+	return buf;
+}
+
+std::string formatTime(int64_t unixMs)
+{
+	const std::time_t tt = (std::time_t)(unixMs / 1000);
+	std::tm tm{};
+#ifdef _WIN32
+	localtime_s(&tm, &tt);
+#else
+	localtime_r(&tt, &tm);
+#endif
+	char buf[32];
+	std::strftime(buf, sizeof(buf), "%Y/%m/%d %H:%M:%S", &tm);
+	return buf;
 }
 
 fs::path selfPath()

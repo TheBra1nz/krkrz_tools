@@ -5,6 +5,7 @@
 // 正しく扱うため、std::filesystem::path との変換は必ずここを通す。
 //---------------------------------------------------------------------------
 #pragma once
+#include <cstdint>
 #include <filesystem>
 #include <string>
 
@@ -18,10 +19,18 @@ std::string fromPath(const std::filesystem::path& p);
 /// 前後の空白を落とす
 std::string trim(const std::string& s);
 
+/// 全体が数なら true (前後の空白は許す)
+bool parseNumber(const std::string& s, double& out);
+
 /// ファイル全体を読む (失敗時は false)
 bool readFile(const std::filesystem::path& p, std::string& out);
 /// ファイルへ書く (失敗時は false)
 bool writeFile(const std::filesystem::path& p, const std::string& data);
+
+/// 表示用の大きさ ("1.2 KB")
+std::string formatSize(int64_t bytes);
+/// 表示用の時刻 ("2026/01/02 03:04:05"、地方時)。unixMs は UNIX 時刻 (ミリ秒)
+std::string formatTime(int64_t unixMs);
 
 /// 実行ファイル自身のパス
 std::filesystem::path selfPath();

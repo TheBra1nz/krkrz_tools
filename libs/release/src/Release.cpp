@@ -10,7 +10,7 @@
 #include <set>
 #include <stdexcept>
 
-#include <appserve/appserve.h>
+#include "krt/app/Json.h"
 
 #include "krt/app/Progress.h"
 #include "krt/app/Text.h"
@@ -18,7 +18,7 @@
 #include "krt/xp3/Xp3.h"
 
 namespace fs = std::filesystem;
-using appserve::Json;
+using krt::Json;
 
 namespace krt::release {
 

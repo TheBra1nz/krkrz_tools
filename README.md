@@ -5,8 +5,9 @@
 吉里吉里Z の標準ツール群です。吉里吉里2 時代の標準ツール (C++Builder 製・Windows 専用) を置き換えます。
 
 - **Windows / Linux / macOS** で動きます (macOS は Intel のみ確認済み。Apple Silicon は未確認です)
-- 各ツールは**ブラウザを画面にするネイティブアプリ** ([appserve](https://github.com/wamsoft/appserve)) です。
-  起動するとローカルの HTTP サーバを立て、ブラウザのアプリ窓で画面を開きます
+- 画面は**自前の窓** (SDL3 + [kzpocket](https://github.com/wamsoft/kzpocket)) です。`krkrloop` だけは**ブラウザを
+  画面にします** ([appserve](https://github.com/wamsoft/appserve)。ローカルの HTTP サーバを立て、ブラウザの
+  アプリ窓で画面を開きます)
 - **全ツールがコマンドラインでも動きます** (`--cli`)。GUI と CLI は同じ処理を呼びます
 - 旧ツールの書式 (公開鍵・`.sig`・exe 埋め込み署名・ini など) と互換です
 
@@ -77,7 +78,7 @@ BMP / PNG / JPEG / TLG5 / TLG6 / PSD / CLIP STUDIO (.clip) を読み、旧 krkrt
 
 - `--cli` … 画面を開かずに処理して終わります
 - 値を取るオプションは **`--name=値`** の形で書きます (`--key=public.txt`)
-- `--help` で一覧を表示します。`--port=N` / `--browser=none` などは appserve の起動オプションです (`--help` を参照してください)
+- `--help` で一覧を表示します。`krkrloop` では、`--port=N` / `--browser=none` などの appserve の起動オプションも使えます
 
 ## 必要なもの
 
@@ -85,6 +86,8 @@ BMP / PNG / JPEG / TLG5 / TLG6 / PSD / CLIP STUDIO (.clip) を読み、旧 krkrt
 - Ninja
 - [vcpkg](https://github.com/microsoft/vcpkg) — 環境変数 `VCPKG_ROOT` に導入先を指定
 - Windows: Visual Studio 2022 (開発者コマンドプロンプトから実行します)
+- 自前の窓を持つツールの画面: [bun](https://bun.sh/) と Rust (cargo)。無ければ、そのツールは CLI だけの exe に
+  なります (`KRT_GUI`。[docs/gui.md](docs/gui.md))。Windows は x64 だけです
 
 ## ビルド
 
@@ -94,7 +97,7 @@ cmake --preset windows          # linux / macos (Apple Silicon) / macos-x64 (Int
 cmake --build --preset windows-rel
 ```
 
-成果物は `build/<preset>/tools/<ツール>/Release/<ツール>.exe` です。画面 (web/) は exe に埋め込まれるので、
+成果物は `build/<preset>/tools/<ツール>/Release/<ツール>.exe` です。画面は exe に埋め込まれるので、
 exe 1 本で動きます。Windows では MSVC のランタイムと vcpkg の依存ライブラリを静的リンクします
 (triplet `x64-windows-static`)。
 
@@ -110,10 +113,15 @@ Apple Silicon (`macos`) は未確認です。
 
 ```
 external/appserve   ブラウザ UI のフレームワーク (submodule)
+external/kzpocket   ネイティブの画面 (submodule。PocketJS の UI を SDL3 の上で動かす)
+external/glyphware  画面の文字 (submodule)
 external/psdparse   PSD の読み込みと合成 (submodule)
 external/clipparse  CLIP STUDIO (.clip) の読み込みと合成 (submodule。sqlite を FetchContent で取る)
 cmake/KrtTool.cmake krt_add_tool(): ツールの exe + 画面の埋め込み
-libs/app            共通の枠 (GUI / CLI の振り分け、長い処理の実行と進捗、パス変換)
+cmake/KrtGui.cmake  KRT_GUI (ネイティブの画面を入れるか)
+libs/app            共通の枠 (コマンドラインの解析、長い処理の実行と進捗、JSON、パス変換)
+libs/gui            ネイティブの画面 (docs/gui.md)
+libs/web            ブラウザの画面 (appserve)
 libs/sig            電子署名 (検証・鍵生成・署名)
 libs/xp3            xp3 アーカイブの読み書き
 libs/loop           ループ情報 (.sli) の読み書き
@@ -121,8 +129,9 @@ libs/audio          音声の読み書き (WAV / Vorbis / Opus) とラウドネ�
 libs/tlg            TLG5 / TLG6 の読み書き (本体 SaveTLG5/6・LoadTLG の移植)
 libs/image          画像の読み書き (BMP / PNG / JPEG / TLG / PSD / CLIP)、旧 krkrtpc と同じ前処理、レイヤ書き出し
 libs/release        配布用の exe を作る (PE のリソース書き換え・セキュリティ設定・結合・署名。Windows 専用)
-web/common          全ツール共通の画面部品 (krt.js / krt.css: フォルダ・ファイル選択ほか)
-tools/<ツール>/      main.cpp (CLI + API) と web/ (画面)
+web/common          ブラウザの画面の共通部品 (krt.js / krt.css: フォルダ・ファイル選択ほか)
+tools/<ツール>/      main.cpp (CLI) と画面 (<名前>Screen.cpp、またはブラウザ用の API と web/)
+tests/baseline.py   CLI の動作の記録と比較
 docs/               各ツールの説明
 ```
 

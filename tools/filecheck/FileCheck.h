@@ -9,11 +9,12 @@
 //   - 設定は «実行ファイル名.ini» ([message] caption / notice、公開鍵の PEM)
 //---------------------------------------------------------------------------
 #pragma once
-#include <appserve/json.h>
 #include <cstdint>
 #include <filesystem>
 #include <string>
 #include <vector>
+
+#include "krt/app/Json.h"
 
 namespace krt {
 class Progress;
@@ -57,7 +58,7 @@ struct Report {
 /// 対象フォルダを走査して検証する
 Report run(const std::filesystem::path& root, const std::string& publicKey, krt::Progress& progress);
 
-appserve::Json toJson(const Report& r);
+krt::Json toJson(const Report& r);
 /// 結果の TSV (見出し行 + 対象ファイル。続けて全ファイル一覧)
 std::string toTsv(const Report& r);
 

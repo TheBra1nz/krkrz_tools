@@ -23,7 +23,7 @@
 #include <mutex>
 
 #include "krt/app/Text.h"
-#include "krt/app/ToolApp.h"
+#include "krt/web/ToolApp.h"
 #include "krt/audio/Audio.h"
 #include "krt/loop/Sli.h"
 
@@ -301,7 +301,7 @@ private:
 
 int main(int argc, char** argv)
 {
-	krt::ToolApp tool({ "krkrloop", "ループチューナ", KRT_VERSION });
+	krt::web::ToolApp tool({ "krkrloop", "ループチューナ", KRT_VERSION });
 	Settings s;
 	tool.addOption({ "json", "", "結果を JSON で出す",
 	                 [&s](const std::string&) { s.json = true; return true; } });

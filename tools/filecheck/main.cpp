@@ -12,15 +12,14 @@
 // CLI の終了コード: 0 = すべて正常 / 1 = 破損あり / 2 = 検証できないファイルあり・失敗
 //---------------------------------------------------------------------------
 #include <cstdio>
-#include <memory>
-#include <mutex>
 
+#include "CheckScreen.h"
 #include "FileCheck.h"
+#include "krt/app/CommandLine.h"
+#include "krt/app/Progress.h"
 #include "krt/app/Text.h"
-#include "krt/app/ToolApp.h"
 
 namespace fs = std::filesystem;
-using appserve::Json;
 
 #ifndef KRT_VERSION
 #define KRT_VERSION "0.1.0"
@@ -87,90 +86,28 @@ int runCli(const Settings& s, const fs::path& root)
 	return 0;
 }
 
-// 画面向けの API
-class CheckModule : public appserve::IModule {
-public:
-	CheckModule(krt::JobRunner& jobs, Settings s, fs::path root)
-		: jobs_(jobs), settings_(std::move(s)), root_(std::move(root)) {}
-
-	const char* name() const override { return "krkrcheck"; }
-
-	void registerApi(appserve::ApiRegistry& reg) override
-	{
-		// 画面の文言・既定のフォルダ・鍵の状態
-		reg.route("/api/check/config", [this](const appserve::Request&) {
-			filecheck::Config cfg;
-			std::string err;
-			const bool ok = loadSettingsConfig(settings_, cfg, err);
-			Json j = Json::object();
-			j.set("caption", Json(cfg.caption));
-			j.set("notice", Json(cfg.notice));
-			j.set("root", Json(krt::fromPath(root_)));
-			j.set("keySource", Json(cfg.source));
-			j.set("keyLoaded", Json(ok));
-			if (!ok) j.set("error", Json(err));
-			return appserve::Response::json(j);
-		});
-
-		// 検証を始める (body: { root })
-		reg.route("/api/check/start", [this](const appserve::Request& req) {
-			Json body;
-			Json::parse(req.body, body);
-			fs::path root = root_;
-			if (body.isObj() && body.has("root") && !body["root"].asStr().empty())
-				root = krt::toPath(body["root"].asStr());
-
-			filecheck::Config cfg;
-			std::string err;
-			if (!loadSettingsConfig(settings_, cfg, err))
-				return appserve::Response::error(400, err);
-
-			const bool started = jobs_.start("check", [this, root, key = cfg.publicKey](krt::Progress& p) {
-				filecheck::Report rep = filecheck::run(root, key, p);
-				Json j = filecheck::toJson(rep);
-				std::lock_guard<std::mutex> lk(mu_);
-				last_ = std::make_shared<filecheck::Report>(std::move(rep));
-				return j;
-			});
-			if (!started) return appserve::Response::error(409, "実行中です");
-			return appserve::Response::json(jobs_.status());
-		});
-
-		// 直近の結果を TSV で (「結果をコピー」用)
-		reg.route("/api/check/report.tsv", [this](const appserve::Request&) {
-			std::lock_guard<std::mutex> lk(mu_);
-			if (!last_) return appserve::Response::error(404, "まだ結果がありません");
-			return appserve::Response::text(filecheck::toTsv(*last_));
-		});
-	}
-
-private:
-	krt::JobRunner& jobs_;
-	Settings        settings_;
-	fs::path        root_;
-	std::mutex      mu_;
-	std::shared_ptr<filecheck::Report> last_;
-};
-
 } // namespace
 
 int main(int argc, char** argv)
 {
-	krt::ToolApp tool({ "krkrcheck", "ファイル破損チェックツール", KRT_VERSION });
+	krt::CommandLine cl({ "krkrcheck", "ファイル破損チェックツール", KRT_VERSION });
 	Settings s;
-	tool.addOption({ "key", "FILE", "公開鍵 (ini または PEM)。既定は «実行ファイル名.ini»",
-	                 [&s](const std::string& v) { s.keyFile = v; return true; } });
-	tool.addOption({ "json", "", "結果を JSON で出す (--cli)",
-	                 [&s](const std::string&) { s.json = true; return true; } });
-	tool.addOption({ "tsv", "", "結果を TSV で出す (--cli)",
-	                 [&s](const std::string&) { s.tsv = true; return true; } });
-	tool.addOption({ "quiet", "", "進捗を出さない (--cli)",
-	                 [&s](const std::string&) { s.quiet = true; return true; } });
-	if (!tool.parseArgs(argc, argv)) return tool.exitCode();
+	cl.addOption({ "key", "FILE", "公開鍵 (ini または PEM)。既定は «実行ファイル名.ini»",
+	               [&s](const std::string& v) { s.keyFile = v; return true; } });
+	cl.addOption({ "json", "", "結果を JSON で出す (--cli)",
+	               [&s](const std::string&) { s.json = true; return true; } });
+	cl.addOption({ "tsv", "", "結果を TSV で出す (--cli)",
+	               [&s](const std::string&) { s.tsv = true; return true; } });
+	cl.addOption({ "quiet", "", "進捗を出さない (--cli)",
+	               [&s](const std::string&) { s.quiet = true; return true; } });
+	if (!cl.parse(argc, argv)) return cl.exitCode();
 
-	const fs::path root = resolveRoot(tool.args());
-	if (tool.cli()) return runCli(s, root);
+	const fs::path root = resolveRoot(cl.args());
+	if (cl.cli()) return runCli(s, root);
 
-	tool.addModule(std::make_unique<CheckModule>(tool.jobs(), s, root));
-	return tool.runGui();
+	filecheck::Config cfg;
+	std::string err;
+	loadSettingsConfig(s, cfg, err);   // 鍵を読めなくても画面は開き、わけを表示する
+	CheckScreen screen(std::move(cfg), std::move(err), root);
+	return krt::gui::run(cl, screen);
 }
