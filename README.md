@@ -118,18 +118,16 @@ exe 1 本で動きます。Windows では MSVC のランタイムと vcpkg の�
 ## 構成
 
 ```
-external/appserve   ブラウザ UI のフレームワーク (submodule。使っているツールは無い)
 external/kzpocket   ネイティブの画面 (submodule。PocketJS の UI を SDL3 の上で動かす)
 external/glyphware  画面の文字 (submodule)
 external/psdparse   PSD の読み込みと合成 (submodule)
 external/clipparse  CLIP STUDIO (.clip) の読み込みと合成 (submodule。sqlite を FetchContent で取る)
-cmake/KrtTool.cmake krt_add_tool(): ツールの exe + 画面の埋め込み
+cmake/KrtTool.cmake krt_add_tool(): ツールの exe を作る
 cmake/KrtGui.cmake  KRT_GUI (ネイティブの画面を入れるか)
 cmake/KrtLicenses.cmake  使用許諾の一覧を作る (exe に埋め込み、--licenses で表示)
 licenses            使用許諾のうち、ビルド時に集められない分 (PocketJS と Rust のクレート)
 libs/app            共通の枠 (コマンドラインの解析、長い処理の実行と進捗、JSON、パス変換)
 libs/gui            ネイティブの画面 (docs/gui.md)
-libs/web            ブラウザの画面 (appserve。使っているツールは無い)
 libs/sig            電子署名 (検証・鍵生成・署名)
 libs/xp3            xp3 アーカイブの読み書き
 libs/loop           ループ情報 (.sli) の読み書きとループ再生
@@ -137,7 +135,6 @@ libs/audio          音声の読み書き (WAV / Vorbis / Opus) とラウドネ�
 libs/tlg            TLG5 / TLG6 の読み書き (本体 SaveTLG5/6・LoadTLG の移植)
 libs/image          画像の読み書き (BMP / PNG / JPEG / TLG / PSD / CLIP)、旧 krkrtpc と同じ前処理、レイヤ書き出し
 libs/release        配布用の exe を作る (PE のリソース書き換え・セキュリティ設定・結合・署名。Windows 専用)
-web/common          ブラウザの画面の共通部品 (使っているツールは無い)
 tools/<ツール>/      main.cpp (CLI) と画面 (<名前>Screen.cpp)
 tests/baseline.py   CLI の動作の記録と比較
 docs/               各ツールの説明

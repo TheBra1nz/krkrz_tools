@@ -55,12 +55,6 @@ else()
 endif()
 
 #---------------------------------------------------------------------------
-# appserve (ブラウザ UI のフレームワーク)
-#---------------------------------------------------------------------------
-set(APPSERVE_BUILD_APP OFF CACHE BOOL "" FORCE)
-add_subdirectory(external/appserve)
-
-#---------------------------------------------------------------------------
 # kzpocket (画面。SDL3 + PocketJS) と、その文字を扱う glyphware
 #---------------------------------------------------------------------------
 if(KRT_GUI_ENABLED)
@@ -85,7 +79,6 @@ include(KrtLicenses)   # KRT_LICENSES_FILE
 # 共通ライブラリとツール
 #---------------------------------------------------------------------------
 add_subdirectory(libs/app)
-add_subdirectory(libs/web)
 add_subdirectory(libs/gui)
 add_subdirectory(libs/sig)
 add_subdirectory(libs/xp3)

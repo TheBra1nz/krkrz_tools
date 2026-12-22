@@ -40,7 +40,7 @@ Kirikiri Z 64bit Project Contributors
 同梱・参照している他のソフトウェア
 ------------------------------------------------------------------------------
 
-external/ 以下の submodule (appserve / psdparse / clipparse) と、vcpkg で取得する
+external/ 以下の submodule (psdparse / clipparse / kzpocket / glyphware) と、vcpkg で取得する
 ライブラリ (libtomcrypt / libtommath / zlib / libogg / libvorbis / opus / opusfile /
 libopusenc / libebur128 / libpng / libjpeg-turbo) は、それぞれのライセンスに従います。
 clipparse はビルド時に SQLite (パブリックドメイン) を取得します。

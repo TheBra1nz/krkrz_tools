@@ -30,7 +30,6 @@ set(_ext "${CMAKE_CURRENT_SOURCE_DIR}/external")
 set(_share "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/share")
 
 _krt_license("krkrz_tools" "https://github.com/wamsoft/krkrz_tools" "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE")
-_krt_license("appserve"    "https://github.com/wamsoft/appserve"    "${_ext}/appserve/LICENSE")
 _krt_license("psdparse"    "https://github.com/wamsoft/psdparse"    "${_ext}/psdparse/LICENSE")
 _krt_license("clipparse"   "https://github.com/wamsoft/clipparse"   "${_ext}/clipparse/LICENSE")
 string(APPEND _krt_licenses "${_krt_bar}\nSQLite\nhttps://www.sqlite.org/\n${_krt_bar}\n\nSQLite is in the public domain. https://www.sqlite.org/copyright.html\n\n")

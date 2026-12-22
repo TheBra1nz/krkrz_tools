@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ツールの動作の記録と比較 (CLI の出力・終了コード・できたファイル、画面用 API の応答)
+"""ツールの動作の記録と比較 (CLI の出力・終了コード・できたファイル)
 
   python tests/baseline.py record  --tools=<exe のあるフォルダ> --out=<記録.json> [--work=<作業フォルダ>] [--engine=<吉里吉里の exe>]
   python tests/baseline.py compare <記録A.json> <記録B.json>
@@ -9,10 +9,8 @@
 作業フォルダの場所は出力に出るので、比べる 2 つの記録は同じ --work で取ること。
 
 毎回変わるもの (乱数を使う鍵と署名、更新時刻の端数) は伏せて記録する。
-API は appserve の画面を持つツールだけが対象 (持たないものは «api» の記録が無い)。
 """
-import argparse, hashlib, json, math, os, re, shutil, socket, struct, subprocess, sys, time
-import urllib.error, urllib.request, zlib
+import argparse, hashlib, json, math, os, re, shutil, struct, subprocess, sys, zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -78,10 +76,9 @@ def mask(s):
 
 
 class Rec:
-    def __init__(self, tool, exe, work, api):
-        self.tool, self.exe, self.dir, self.api_on = tool, exe, work, api
+    def __init__(self, tool, exe, work):
+        self.tool, self.exe, self.dir = tool, exe, work
         self.out = {}
-        self.port = None
 
     def files(self, random=()):
         r = {}
@@ -108,49 +105,6 @@ class Rec:
             "files": {k: v for k, v in after.items() if before.get(k) != v},
         }
         return p
-
-    def __enter__(self):
-        with socket.socket() as s:
-            s.bind(("127.0.0.1", 0))
-            self.port = s.getsockname()[1]
-        self.proc = subprocess.Popen(
-            [str(self.exe), "--no-browser", f"--port={self.port}", "--no-token", "--idle-timeout=0", "--log-level=off"],
-            cwd=self.dir, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        for _ in range(100):
-            try:
-                self.http("/api/app/info")
-                break
-            except OSError:
-                time.sleep(0.05)
-        return self
-
-    def __exit__(self, *a):
-        self.proc.kill()   # 自分が起動したものだけを止める
-        self.proc.wait()
-
-    def http(self, path, body=None):
-        req = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}",
-                                     data=None if body is None else json.dumps(body).encode(),
-                                     headers={"Content-Type": "application/json"})
-        try:
-            with urllib.request.urlopen(req, timeout=60) as r:
-                return r.status, r.read()
-        except urllib.error.HTTPError as e:
-            return e.code, e.read()
-
-    def api(self, name, path, body=None, job=False, random=()):
-        before = self.files(random)
-        code, raw = self.http(path, body)
-        if job and code == 200:
-            while True:
-                code, raw = self.http("/api/job")
-                if json.loads(raw)["state"] != "running":
-                    break
-                time.sleep(0.02)
-        after = self.files(random)
-        text = raw.decode("utf-8", "replace") if len(raw) < 100000 else f"{len(raw)} {hashlib.sha256(raw).hexdigest()[:24]}"
-        self.out["api:" + name] = {"path": path, "code": code, "body": mask(text),
-                                   "files": {k: v for k, v in after.items() if before.get(k) != v}}
 
 
 def stamp(d):
@@ -195,11 +149,6 @@ def do_check(r, signer):
     shutil.copy(r.dir / "sjis.ini", r.dir / "確認.ini")
     orig, r.exe = r.exe, renamed
     r.cli("renamed", "--cli", "game", "--quiet")
-    if r.api_on:
-        with r:
-            r.api("config", "/api/check/config")
-            r.api("start", "/api/check/start", {"root": str(d)}, job=True)
-            r.api("tsv", "/api/check/report.tsv")
     r.exe = orig
     renamed.unlink()
 
@@ -219,11 +168,6 @@ def do_sign(r, _):
     r.cli("verify-broken", "--cli", "verify", "--key=public.txt", "d/startup.tjs", "d/copy.tjs", "--quiet", "--json")
     r.cli("nokey", "--cli", "sign", "d/copy.tjs")
     r.cli("badcmd", "--cli", "what")
-    if r.api_on:
-        with r:
-            r.api("keygen", "/api/sign/keygen", {"bits": 1024})
-            r.api("sign", "/api/sign/sign", {"files": ["d/startup.tjs"], "keyFile": "private.txt"}, job=True)
-            r.api("verify", "/api/sign/verify", {"files": ["d/startup.tjs", "d/none"], "keyFile": "public.txt"}, job=True)
 
 
 def do_xp3(r, _):
@@ -243,14 +187,6 @@ def do_xp3(r, _):
     (r.dir / "bad.xp3").write_bytes(b)
     r.cli("verify-bad", "--cli", "verify", "bad.xp3", "--quiet")
     r.cli("notxp3", "--cli", "list", "data/startup.tjs")
-    if r.api_on:
-        with r:
-            r.api("scan", "/api/xp3/scan", {"dir": "data"})
-            r.api("pack", "/api/xp3/pack", {"dir": "data", "out": "g.xp3", "actions": {".tjs": "compress", ".ks": "compress",
-                  ".png": "store", ".txt": "discard"}, "protect": False, "limitKB": 1024}, job=True)
-            r.api("list", "/api/xp3/list", {"file": "g.xp3"})
-            r.api("verify", "/api/xp3/verify", {"file": "g.xp3"}, job=True)
-            r.api("extract", "/api/xp3/extract", {"file": "g.xp3", "dir": "gex"}, job=True)
 
 
 SLI = "#2.00\nLink { From=40000; To=10000; Smooth=True; Condition=no; RefValue=0; CondVar=0; }\nLabel { Position=5000; Name='ここ'; }\n"
@@ -270,12 +206,6 @@ def do_audio(r, _):
     r.cli("loudness", "--cli", "loudness", "音.wav", "--quiet")
     r.cli("lipsync", "--cli", "lipsync", "音.wav", "--fps=10")
     r.cli("lipsync-csv", "--cli", "lipsync", "音.wav", "--fps=10", "--format=csv", "--out=l.csv")
-    if r.api_on:
-        with r:
-            r.api("info", "/api/audio/info", {"files": ["音.wav", "none"]})
-            r.api("convert", "/api/audio/run", {"files": ["音.wav"], "mode": "convert", "to": "ogg", "outDir": "a", "gain": 2}, job=True)
-            r.api("loudness", "/api/audio/run", {"files": ["音.wav"], "mode": "loudness"}, job=True)
-            r.api("lipsync", "/api/audio/lipsync", {"file": "音.wav", "fps": 5, "format": "csv"})
 
 
 def do_img(r, _):
@@ -292,12 +222,6 @@ def do_img(r, _):
     r.cli("back", "--cli", "convert", "a/alpha.tlg", "a/絵.tlg", "--opaque=png", "--alpha=png", "--addalpha", "--out=d", "--quiet")
     r.cli("layers", "--cli", "layers", "p.psd", "--hidden", "--out=e", "--quiet")
     r.cli("badopt", "--cli", "convert", "絵.png", "--opaque=gif")
-    if r.api_on:
-        with r:
-            r.api("info", "/api/image/info", {"files": ["絵.png", "alpha.png", "none"]})
-            r.api("convert", "/api/image/run", {"files": ["絵.png", "alpha.png"], "mode": "convert", "opaque": "bmp", "alpha": "tlg5",
-                  "outDir": "g"}, job=True)
-            r.api("layers", "/api/image/run", {"files": ["p.psd"], "mode": "layers", "layerFormat": "tlg5", "outDir": "gl"}, job=True)
 
 
 def do_loop(r, _):
@@ -310,12 +234,6 @@ def do_loop(r, _):
     r.cli("info-json", "--cli", "info", "曲.wav", "b.wav", "--json")
     r.cli("check", "--cli", "check", "曲.wav")
     r.cli("check-bad", "--cli", "check", "b.wav")
-    if r.api_on:
-        with r:
-            r.api("open", "/api/loop/open", {"file": "曲.wav"})
-            r.api("pcm", "/api/loop/pcm")
-            r.api("save", "/api/loop/save", {"file": "b.wav", "links": [{"from": 3000, "to": 100, "smooth": False,
-                  "condition": "no", "refValue": 0, "condVar": 0}], "labels": [], "frames": 8820})
 
 
 def do_release(r, _):
@@ -333,11 +251,6 @@ def do_release(r, _):
     r.cli("run", "--cli", "run", "r.json", "--quiet")
     r.cli("run-exists", "--cli", "run", "r.json", "--quiet")
     r.cli("run-json", "--cli", "run", "r.json", "--force", "--json", "--quiet")
-    if r.api_on:
-        with r:
-            r.api("inspect", "/api/release/inspect", {"exe": "engine.exe"})
-            r.api("load", "/api/release/load", {"file": "r.json"})
-            r.api("run", "/api/release/run", {"settings": {**s, "output": "g/game.exe"}, "base": str(r.dir), "force": True}, job=True)
 
 
 JOBS = dict(zip(TOOLS, [do_check, do_sign, do_xp3, do_audio, do_img, do_loop, do_release]))
@@ -363,9 +276,7 @@ def record(a):
             return t, {}
         d = work / t
         d.mkdir()
-        # 画面が appserve のものは --help に --port が出る
-        h = subprocess.run([str(exes[t]), "--help"], capture_output=True).stdout.decode("utf-8", "replace")
-        r = Rec(t, exes[t], d, "--port=" in h)
+        r = Rec(t, exes[t], d)
         r.engine = a.engine
         JOBS[t](r, exes.get("krkrsign"))
         return t, r.out

@@ -1,4 +1,4 @@
-<!-- source_hash: acddce7c4725 -->
+<!-- source_hash: f6394ec843f6 -->
 # krkrz_tools — Kirikiri Z standard tools
 
 [日本語](README.md) | English
@@ -128,18 +128,16 @@ tool uses the engine sources directly yet, so the build also works without it.
 ## Layout
 
 ```
-external/appserve   Browser UI framework (submodule; no tool uses it)
 external/kzpocket   Native screens (submodule; runs a PocketJS UI on SDL3)
 external/glyphware  Text of the native screens (submodule)
 external/psdparse   PSD loading and compositing (submodule)
 external/clipparse  CLIP STUDIO (.clip) loading and compositing (submodule; fetches sqlite with FetchContent)
-cmake/KrtTool.cmake krt_add_tool(): the tool exe + embedding of the screen
+cmake/KrtTool.cmake krt_add_tool(): builds a tool exe
 cmake/KrtGui.cmake  KRT_GUI (whether to include the native screens)
 cmake/KrtLicenses.cmake  Builds the list of licenses (embedded in the tools, shown by --licenses)
 licenses            Licenses that cannot be collected at build time (PocketJS and the Rust crates)
 libs/app            Common frame (command line parsing, running long jobs with progress, JSON, path conversion)
 libs/gui            Native screens (docs/gui.md)
-libs/web            Browser screens (appserve; no tool uses it)
 libs/sig            Digital signatures (verification, key generation, signing)
 libs/xp3            xp3 archive reading and writing
 libs/loop           Loop information (.sli) reading and writing, and loop playback
@@ -147,7 +145,6 @@ libs/audio          Sound reading and writing (WAV / Vorbis / Opus), loudness an
 libs/tlg            TLG5 / TLG6 reading and writing (port of the engine's SaveTLG5/6 and LoadTLG)
 libs/image          Image reading and writing (BMP / PNG / JPEG / TLG / PSD / CLIP), the same preprocessing as the old krkrtpc, layer export
 libs/release        Makes the exe for distribution (PE resource rewriting, security settings, binding, signing; Windows only)
-web/common          Shared parts of the browser screens (no tool uses them)
 tools/<tool>/       main.cpp (CLI) and the screen (<Name>Screen.cpp)
 tests/baseline.py   Records and compares the CLI behaviour
 docs/               Description of each tool
