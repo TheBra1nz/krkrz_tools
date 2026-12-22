@@ -9,10 +9,11 @@ import { connectOverlay } from "@pocketjs/framework/overlay-host";
 
 type Tone = "fg" | "muted" | "ok" | "bad" | "warn";
 type Cell = { x: number; w: number; t: string; c: Tone; r: boolean; b: boolean; id?: string; sel?: boolean; foc?: boolean };
-type Row = { n: number; y: number; cells: Cell[] };
+type Row = { n: number; y: number; sel: boolean; cells: Cell[] };
+type CanvasText = { x: number; y: number; w: number; t: string; c: string };
 type Option = { id: string; t: string; val: boolean };
 type Item = {
-  k: "title" | "text" | "head" | "line" | "btn" | "check" | "select" | "tab" | "field" | "bar" | "table" | "vbar" | "popup";
+  k: "title" | "text" | "head" | "line" | "btn" | "check" | "select" | "tab" | "field" | "bar" | "table" | "vbar" | "popup" | "canvas";
   x: number; y: number; w: number; h: number;
   t?: string; c?: Tone; b?: boolean;
   id?: string; on?: boolean; pri?: boolean; foc?: boolean;         // btn / field / check / select / tab
@@ -20,6 +21,7 @@ type Item = {
   tx?: number; sx?: number; sw?: number; px?: number; pw?: number; cx?: number;   // field: 文字・選択・変換中・カーソル
   bx?: number; bw?: number;                                        // bar
   headH?: number; head?: Cell[]; rows?: Row[]; barY?: number; barH?: number;      // table
+  texts?: CanvasText[];                                            // canvas
 };
 type State = { width: number; height: number; dark: boolean; items: Item[] };
 type Command = { type: "press"; id: string };
@@ -248,7 +250,9 @@ function Table(props: { i: Item; send: Send }) {
         <View class="absolute overflow-hidden" style={{ insetL: 0, insetT: headH() - 1, width: i().w - 2, height: i().h - headH() - 1 }}>
           <Index each={i().rows ?? []}>
             {(r) => (
-              <View class={dark() ? "absolute h-[26] bg-[#1f2227] hover:bg-[#2a2e35]" : "absolute h-[26] bg-[#ffffff] hover:bg-[#f0f4fc]"}
+              <View class={r().sel
+                    ? dark() ? "absolute h-[26] bg-[#2f4a78]" : "absolute h-[26] bg-[#dfe8fa]"
+                    : dark() ? "absolute h-[26] bg-[#1f2227] hover:bg-[#2a2e35]" : "absolute h-[26] bg-[#ffffff] hover:bg-[#f0f4fc]"}
                     style={{ insetL: 0, insetT: r().y, width: i().w - 2 }}>
                 <Index each={r().cells}>{(c) => <CellView c={c()} send={props.send} />}</Index>
                 <View class="absolute h-[1]" style={{ insetL: 0, insetT: 25, width: i().w - 2, bgColor: pal().line }} />
@@ -264,6 +268,21 @@ function Table(props: { i: Item; send: Send }) {
           <View class="absolute h-[1]" style={{ insetL: 0, insetT: headH() - 2, width: i().w - 2, bgColor: pal().line }} />
         </View>
       </View>
+    </View>
+  );
+}
+
+/** ツールが自分で描く領域。図形は C++ がこの奥に描いてあるので、ここは文字だけを重ねる */
+function Canvas(props: { i: Item }) {
+  return (
+    <View class="absolute overflow-hidden" style={box(props.i)}>
+      <Index each={props.i.texts ?? []}>
+        {(t) => (
+          <View class="absolute" style={{ insetL: t().x, insetT: t().y, width: t().w }}>
+            <Text class="text-xs" style={{ textColor: t().c }}>{t().t}</Text>
+          </View>
+        )}
+      </Index>
     </View>
   );
 }
@@ -312,6 +331,7 @@ function App() {
             <Match when={i().k === "line"}><View class="absolute" style={{ ...box(i()), bgColor: pal().line }} /></Match>
             <Match when={i().k === "vbar"}><View class="absolute rounded" style={{ ...box(i()), bgColor: pal().bar }} /></Match>
             <Match when={i().k === "bar"}><Bar i={i()} /></Match>
+            <Match when={i().k === "canvas"}><Canvas i={i()} /></Match>
             <Match when={i().k === "table"}><Table i={i()} send={send} /></Match>
           </Switch>
         )}

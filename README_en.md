@@ -1,4 +1,4 @@
-<!-- source_hash: ffb95a234908 -->
+<!-- source_hash: dc0f18c38230 -->
 # krkrz_tools — Kirikiri Z standard tools
 
 [日本語](README.md) | English
@@ -7,9 +7,7 @@ The standard tool set for Kirikiri Z (吉里吉里Z). It replaces the standard t
 (built with C++Builder, Windows only).
 
 - Runs on **Windows / Linux / macOS** (on macOS only Intel has been confirmed; Apple Silicon has not been confirmed)
-- The tools open **their own window** (SDL3 + [kzpocket](https://github.com/wamsoft/kzpocket)). Only `krkrloop` **uses
-  the browser as its screen** ([appserve](https://github.com/wamsoft/appserve): a local HTTP server and a browser app
-  window)
+- The tools open **their own window** (SDL3 + [kzpocket](https://github.com/wamsoft/kzpocket))
 - **Every tool also runs from the command line** (`--cli`). The GUI and the CLI call the same processing
 - Compatible with the formats of the old tools (public keys, `.sig`, signatures embedded in the exe, ini files and so on)
 
@@ -66,8 +64,8 @@ information) is carried over to the converted file as well.
 ### krkrloop — Loop tuner
 
 Edits the links and labels of «sound file.sli» while viewing the waveform, and plays the loop by the
-same rules as the engine's `WaveLoopManager`. From the CLI it can show the contents of a .sli (`info`)
-and check that the engine can read it (`check`).
+same rules as the engine's `WaveLoopManager`. From the CLI it can show the contents of a .sli (`info`),
+check that the engine can read it (`check`) and export the sound with the loop unrolled (`render`).
 → [docs/krkrloop.md](docs/krkrloop.md)
 
 ### krkrrelease — Releaser (Windows only)
@@ -89,7 +87,7 @@ output is byte-identical to the engine's.
 
 - `--cli` … processes without opening the screen, then exits
 - Options that take a value are written in the form **`--name=value`** (`--key=public.txt`)
-- `--help` shows the list. `krkrloop` also takes the appserve startup options such as `--port=N` / `--browser=none`
+- `--help` shows the list
 
 ## Requirements
 
@@ -123,7 +121,7 @@ tool uses the engine sources directly yet, so the build also works without it.
 ## Layout
 
 ```
-external/appserve   Browser UI framework (submodule)
+external/appserve   Browser UI framework (submodule; no tool uses it)
 external/kzpocket   Native screens (submodule; runs a PocketJS UI on SDL3)
 external/glyphware  Text of the native screens (submodule)
 external/psdparse   PSD loading and compositing (submodule)
@@ -132,16 +130,16 @@ cmake/KrtTool.cmake krt_add_tool(): the tool exe + embedding of the screen
 cmake/KrtGui.cmake  KRT_GUI (whether to include the native screens)
 libs/app            Common frame (command line parsing, running long jobs with progress, JSON, path conversion)
 libs/gui            Native screens (docs/gui.md)
-libs/web            Browser screens (appserve)
+libs/web            Browser screens (appserve; no tool uses it)
 libs/sig            Digital signatures (verification, key generation, signing)
 libs/xp3            xp3 archive reading and writing
-libs/loop           Loop information (.sli) reading and writing
+libs/loop           Loop information (.sli) reading and writing, and loop playback
 libs/audio          Sound reading and writing (WAV / Vorbis / Opus), loudness and volume
 libs/tlg            TLG5 / TLG6 reading and writing (port of the engine's SaveTLG5/6 and LoadTLG)
 libs/image          Image reading and writing (BMP / PNG / JPEG / TLG / PSD / CLIP), the same preprocessing as the old krkrtpc, layer export
 libs/release        Makes the exe for distribution (PE resource rewriting, security settings, binding, signing; Windows only)
-web/common          Shared parts of the browser screens (krt.js / krt.css: folder and file pickers and more)
-tools/<tool>/       main.cpp (CLI) and the screen (<Name>Screen.cpp, or the API and web/ for the browser)
+web/common          Shared parts of the browser screens (no tool uses them)
+tools/<tool>/       main.cpp (CLI) and the screen (<Name>Screen.cpp)
 tests/baseline.py   Records and compares the CLI behaviour
 docs/               Description of each tool
 ```

@@ -5,6 +5,7 @@
 // SDL には依存しない (窓とイベントは App.cpp)。単位は論理 px。
 //---------------------------------------------------------------------------
 #pragma once
+#include <cstdint>
 #include <map>
 #include <string>
 #include <vector>
@@ -27,7 +28,13 @@ public:
 	virtual std::string wrap(const std::string& s, float w) = 0;
 };
 
+constexpr float kWheelStep = 60;   ///< ホイール 1 目盛りの量 (論理 px)
+
 enum class Key { Left, Right, Up, Down, Home, End, PageUp, PageDown, Backspace, Delete, Enter, Escape, Space, Tab };
+
+/// 自分で描く領域に描く三角形 (3 頂点ずつ。座標は画面の論理 px)
+struct Vertex { float x, y; uint32_t rgba; };
+struct CanvasDraw { Rect rect; std::vector<Vertex> vertices; };
 
 class Gui {
 public:
@@ -45,10 +52,16 @@ public:
 	void pointerDown(float x, float y, int clicks, bool shift);
 	void pointerMove(float x, float y);
 	void pointerUp();
-	void wheel(float x, float y, float dy);   ///< dy = 論理 px (正 = 下へ)
+	void wheel(float x, float y, float dy, bool ctrl = false);   ///< dy = 論理 px (正 = 下へ)
+	Cursor cursor(float x, float y);
 	void key(Key k, bool shift);
 	/// ボタンを押す (UI からの操作・キー・--step の共通の入口)。使えなければ false
 	bool press(const std::string& id);
+	/// 自分で描く領域。UI より先 (奥) に描く
+	const std::vector<CanvasDraw>& canvases() const { return draws_; }
+	/// キーをボタンや一覧が使う状態か (ショートカットより優先する)
+	bool popupOpen() const { return !popup_.owner.empty(); }
+	bool buttonFocused() const { return focusRing_ && !focus_.empty(); }
 	/// UI から届いた押下を捨てるか (一覧の外を押して閉じたとき、下のボタンまで押さない)
 	bool blocked() const { return blocked_; }
 	/// 選択・表の選べる欄を、項目の文字で選ぶ。無ければ false
@@ -83,7 +96,9 @@ private:
 	struct Part { View::Block b; float x, w; };
 	using RowLines = std::vector<std::vector<Part>>;
 	struct FieldView { float scroll = 0; };
-	struct TableView { std::string id; Rect rect, body, bar; float content = 0; };
+	struct TableView { std::string id; Rect rect, body, bar; float content = 0; int rows = 0; bool selectable = false; };
+	struct CanvasView { std::string id; Rect rect; };
+	class Recorder;
 	struct TableState { float scroll = 0; int rows = 0; };
 
 	void layout(const View& v);
@@ -93,6 +108,9 @@ private:
 	void layoutTabs(const View::Block& b, const Rect& r);
 	void layoutTable(const View::Block& b, const Rect& r);
 	void layoutPopup();
+	void layoutCanvas(const View::Block& b, const Rect& r);
+	void sendCanvas(Pointer::Kind kind);
+	const CanvasView* canvasAt(float x, float y) const;
 	Json fieldJson(const View::Block& b, const Rect& r);
 	std::string fit(const std::string& s, float w, bool bold = false, bool front = false);
 	size_t fieldPos(const Target& t, float x);
@@ -118,6 +136,8 @@ private:
 	std::vector<TableView>            tables_;
 	std::map<std::string, TableState> tableStates_;
 	std::string                       activeTable_;   // キーで送る表
+	std::vector<CanvasView>           canvases_;
+	std::vector<CanvasDraw>           draws_;
 	float                             pageScroll_ = 0, pageMax_ = 0;
 	Rect                              pageBar_;
 
@@ -130,8 +150,8 @@ private:
 	std::string wantFocus_, preedit_;
 	Rect        caretRect_;
 	bool        dragText_ = false, dragPage_ = false;
-	std::string dragTable_;
-	float       dragOffset_ = 0;
+	std::string dragTable_, dragCanvas_;
+	float       dragOffset_ = 0, pointerX_ = 0, pointerY_ = 0;
 };
 
 /// 不正な UTF-8 を U+FFFD に直す (UI へ渡す JSON を壊さないため)

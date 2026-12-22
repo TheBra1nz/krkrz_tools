@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 
 namespace krt::gui {
@@ -15,6 +16,22 @@ constexpr float kFieldPad = 9;                          // 欄の枠から文字
 constexpr float kTableRow = 26, kCellPad = 8, kTableMin = 100, kScrollW = 10;
 constexpr float kHeadingH = 26, kCheckW = 24, kFieldMin = 120, kColumnMin = 100, kOptionH = 28;
 const std::string kOption = "#option:";   // 開いた一覧の項目の id
+
+/// 色 (rgb)。ui/main.tsx の LIGHT / DARK と合わせる
+uint32_t inkColor(Ink ink, bool dark)
+{
+	switch (ink) {
+	case Ink::Panel:  return dark ? 0x1f2227 : 0xffffff;
+	case Ink::Text:   return dark ? 0xe4e6ea : 0x1d2129;
+	case Ink::Muted:  return dark ? 0x9aa1ad : 0x69707d;
+	case Ink::Line:   return dark ? 0x343941 : 0xd9dde3;
+	case Ink::Accent: return dark ? 0x6b9cf0 : 0x2f6fde;
+	case Ink::Ok:     return dark ? 0x4cc27f : 0x1f8a4c;
+	case Ink::Bad:    return dark ? 0xf0716a : 0xc7362f;
+	case Ink::Warn:   return dark ? 0xe2b04f : 0xb7791f;
+	}
+	return 0;
+}
 
 const char* toneName(Tone t)
 {
@@ -39,6 +56,59 @@ Json item(const char* kind, const Rect& r)
 }
 
 } // namespace
+
+/// Screen::paint の絵を、三角形と文字の一覧に記録する
+class Gui::Recorder : public Painter {
+public:
+	Recorder(CanvasDraw& out, TextMeasure& measure, bool dark) : out_(out), measure_(measure), dark_(dark) {}
+	float width() const override { return out_.rect.w; }
+	float height() const override { return out_.rect.h; }
+	void rect(float x, float y, float w, float h, Ink ink, float alpha) override { quad({ x, y }, { x + w, y }, { x + w, y + h }, { x, y + h }, ink, alpha); }
+	void line(float x0, float y0, float x1, float y1, Ink ink, float thickness, float alpha) override
+	{
+		const float dx = x1 - x0, dy = y1 - y0, len = std::sqrt(dx * dx + dy * dy);
+		if (len <= 0) return;
+		const float nx = -dy / len * thickness / 2, ny = dx / len * thickness / 2;
+		quad({ x0 + nx, y0 + ny }, { x1 + nx, y1 + ny }, { x1 - nx, y1 - ny }, { x0 - nx, y0 - ny }, ink, alpha);
+	}
+	void triangle(float x0, float y0, float x1, float y1, float x2, float y2, Ink ink, float alpha) override
+	{
+		const uint32_t c = color(ink, alpha);
+		for (const P& p : { P{ x0, y0 }, P{ x1, y1 }, P{ x2, y2 } }) out_.vertices.push_back({ out_.rect.x + p.x, out_.rect.y + p.y, c });
+	}
+	void text(float x, float y, const std::string& s, Ink ink) override
+	{
+		const float w = textWidth(s) + 2;
+		if (x >= width() || x + w <= 0) return;
+		Json t = Json::object();
+		char c[8];
+		std::snprintf(c, sizeof(c), "#%06x", (unsigned)inkColor(ink, dark_));
+		t.set("x", Json((double)x));
+		t.set("y", Json((double)y));
+		t.set("w", Json((double)w));
+		t.set("t", Json(validUtf8(s)));
+		t.set("c", Json(c));
+		texts.push(std::move(t));
+	}
+	float textWidth(const std::string& s) override { return std::ceil(measure_.width(validUtf8(s), false, 12)); }
+
+	Json texts = Json::array();
+
+private:
+	struct P { float x, y; };
+	uint32_t color(Ink ink, float alpha) const
+	{
+		return inkColor(ink, dark_) << 8 | (uint32_t)std::lround(std::clamp(alpha, 0.0f, 1.0f) * 255);
+	}
+	void quad(P a, P b, P c, P d, Ink ink, float alpha)
+	{
+		triangle(a.x, a.y, b.x, b.y, c.x, c.y, ink, alpha);
+		triangle(a.x, a.y, c.x, c.y, d.x, d.y, ink, alpha);
+	}
+	CanvasDraw&  out_;
+	TextMeasure& measure_;
+	bool         dark_;
+};
 
 std::string validUtf8(const std::string& s)
 {
@@ -104,6 +174,8 @@ void Gui::layout(const View& v)
 	items_ = Json::array();
 	targets_.clear();
 	tables_.clear();
+	canvases_.clear();
+	draws_.clear();
 	const float w = std::max(100.0f, width_ - kMargin * 2);
 
 	captionW_ = 0;
@@ -114,7 +186,7 @@ void Gui::layout(const View& v)
 	// 1. 高さを決める。高さの決まっていない表が残りを分ける
 	struct Placed { const View::Block* b; float h; std::string text; RowLines lines; };
 	std::vector<Placed> list;
-	float total = 0;
+	float total = 0, fillMin = kTableMin;
 	int fills = 0;
 	bool hasTitle = false;
 	for (const auto& b : v.blocks()) {
@@ -131,9 +203,13 @@ void Gui::layout(const View& v)
 		case View::Block::Progress: p.h = kBarH; break;
 		case View::Block::Heading: p.h = kHeadingH; break;
 		case View::Block::Tabs: break;
+		case View::Block::Canvas:
 		case View::Block::Table:
 			p.h = b.height;
-			if (b.height <= 0) ++fills;
+			if (b.height <= 0) {
+				++fills;
+				fillMin = std::max(fillMin, b.minHeight);
+			}
 			break;
 		case View::Block::Row:
 			p.lines = breakRow(b.children);
@@ -150,14 +226,14 @@ void Gui::layout(const View& v)
 	top_ = hasTitle ? kTitleH : 0;
 	const float top = top_ + kMargin;
 	const float room = height_ - top - kMargin;
-	const float tableH = fills ? std::max(kTableMin, std::floor((room - total) / (float)fills)) : 0;
+	const float tableH = fills ? std::max(fillMin, std::floor((room - total) / (float)fills)) : 0;
 	total += tableH * (float)fills;
 	pageMax_ = std::max(0.0f, total - room);
 
 	// 2. 並べる。見出しの帯は送っても動かないように最後に描く
 	float y = top - pageScroll_;
 	for (const auto& p : list) {
-		const Rect r{ kMargin, y, w, p.b->kind == View::Block::Table && p.b->height <= 0 ? tableH : p.h };
+		const Rect r{ kMargin, y, w, (p.b->kind == View::Block::Table || p.b->kind == View::Block::Canvas) && p.b->height <= 0 ? tableH : p.h };
 		switch (p.b->kind) {
 		case View::Block::Text: {
 			Json o = item("text", r);
@@ -188,6 +264,7 @@ void Gui::layout(const View& v)
 		}
 		case View::Block::Tabs: layoutTabs(*p.b, r); break;
 		case View::Block::Table: layoutTable(*p.b, r); break;
+		case View::Block::Canvas: layoutCanvas(*p.b, r); break;
 		default: {
 			float ly = y;
 			for (const auto& line : p.lines) {
@@ -403,6 +480,8 @@ void Gui::layoutTable(const View::Block& b, const Rect& r)
 	t.rect = r;
 	t.body = Rect{ r.x, r.y + headH, r.w, r.h - headH };
 	t.content = kTableRow * (float)b.rows;
+	t.rows = b.rows;
+	t.selectable = b.selected != View::kNotSelectable;
 	TableState& st = tableStates_[b.id];
 	if (b.rows < st.rows) st.scroll = 0;   // 中身が入れ替わった
 	st.rows = b.rows;
@@ -461,6 +540,7 @@ void Gui::layoutTable(const View::Block& b, const Rect& r)
 		Json row = Json::object();
 		row.set("n", Json(n));
 		row.set("y", Json((double)y));
+		row.set("sel", Json(n == b.selected));
 		Json cells = Json::array();
 		for (size_t i = 0; i < cols.size(); ++i) {
 			const Cell c = b.cell(n, (int)i);
@@ -507,6 +587,31 @@ void Gui::layoutTable(const View::Block& b, const Rect& r)
 	o.set("barH", Json((double)bh));
 	items_.push(std::move(o));
 	tables_.push_back(std::move(t));
+}
+
+void Gui::layoutCanvas(const View::Block& b, const Rect& r)
+{
+	canvases_.push_back({ b.id, r });
+	draws_.push_back({ r, {} });
+	Recorder rec(draws_.back(), measure_, dark_);
+	screen_.paint(b.id, rec);
+	Json o = item("canvas", r);
+	o.set("texts", std::move(rec.texts));
+	items_.push(std::move(o));
+}
+
+const Gui::CanvasView* Gui::canvasAt(float x, float y) const
+{
+	if (y < top_ || pageBar_.has(x, y)) return nullptr;
+	for (const auto& c : canvases_)
+		if (c.rect.has(x, y)) return &c;
+	return nullptr;
+}
+
+Cursor Gui::cursor(float x, float y)
+{
+	const CanvasView* c = popupOpen() ? nullptr : canvasAt(x, y);
+	return c ? screen_.cursor(c->id, { Pointer::Move, x - c->rect.x, y - c->rect.y, c->rect.w, c->rect.h, 1 }) : Cursor::Arrow;
 }
 
 /// 開いている選択の一覧。親の枠で切れないように、いつも最後 (最前面) に置く
@@ -669,6 +774,8 @@ void Gui::pointerDown(float x, float y, int clicks, bool shift)
 	dragTable_.clear();
 	preedit_.clear();
 	blocked_ = false;
+	pointerX_ = x;
+	pointerY_ = y;
 	if (!popup_.owner.empty()) {
 		if (popup_.rect.has(x, y)) return;   // 選ぶのは UI からの press
 		closePopup();
@@ -683,9 +790,26 @@ void Gui::pointerDown(float x, float y, int clicks, bool shift)
 	}
 	for (const auto& t : tables_) {
 		if (t.rect.has(x, y)) activeTable_ = t.id;
-		if (!t.bar.has(x, y)) continue;
-		dragTable_ = t.id;
-		dragOffset_ = y - t.bar.y;
+		if (t.bar.has(x, y)) {
+			dragTable_ = t.id;
+			dragOffset_ = y - t.bar.y;
+			return;
+		}
+		if (!t.selectable || !t.body.has(x, y)) continue;
+		const int n = (int)((y - t.body.y + tableStates_[t.id].scroll) / kTableRow);
+		if (n >= t.rows) continue;
+		focus_.clear();
+		const std::string id = t.id;   // 呼んだ先で画面が変わるので写しておく
+		screen_.row(id, n, clicks);
+		refresh();
+		return;
+	}
+	if (const CanvasView* f = canvasAt(x, y)) {
+		const CanvasView c = *f;
+		focus_.clear();
+		dragCanvas_ = c.id;
+		screen_.pointer(c.id, { Pointer::Down, x - c.rect.x, y - c.rect.y, c.rect.w, c.rect.h, clicks });
+		refresh();
 		return;
 	}
 	for (const auto& t : targets_) {
@@ -712,6 +836,10 @@ void Gui::pointerMove(float x, float y)
 		const TableView* t = table(dragTable_);
 		const float track = t ? t->body.h - 4 - t->bar.h : 0;
 		if (track > 0) scrollTable(*t, (y - dragOffset_ - t->body.y - 2) / track * (t->content - t->body.h));
+	} else if (!dragCanvas_.empty()) {
+		pointerX_ = x;
+		pointerY_ = y;
+		sendCanvas(Pointer::Move);
 	} else if (dragText_) {
 		const Target* t = find(focus_);
 		if (t && t->field) t->field->moveTo(fieldPos(*t, x), true);
@@ -722,6 +850,20 @@ void Gui::pointerUp()
 {
 	dragText_ = dragPage_ = false;
 	dragTable_.clear();
+	if (dragCanvas_.empty()) return;
+	sendCanvas(Pointer::Up);
+	dragCanvas_.clear();
+	refresh();
+}
+
+/// 掴んでいる領域へ、最後の位置で操作を伝える
+void Gui::sendCanvas(Pointer::Kind kind)
+{
+	for (const auto& c : canvases_) {
+		if (c.id != dragCanvas_) continue;
+		screen_.pointer(c.id, { kind, pointerX_ - c.rect.x, pointerY_ - c.rect.y, c.rect.w, c.rect.h, 1 });
+		return;
+	}
 }
 
 const Gui::TableView* Gui::table(const std::string& id) const
@@ -742,9 +884,11 @@ bool Gui::scrollTable(const TableView& t, float to)
 
 void Gui::scrollPage(float to) { pageScroll_ = std::clamp(to, 0.0f, pageMax_); }
 
-void Gui::wheel(float x, float y, float dy)
+void Gui::wheel(float x, float y, float dy, bool ctrl)
 {
 	if (!popup_.owner.empty()) { closePopup(); return; }
+	if (const CanvasView* c = canvasAt(x, y))
+		if (screen_.wheel(std::string(c->id), x - c->rect.x, dy / kWheelStep, ctrl)) return;
 	for (const auto& t : tables_) {
 		if (!t.rect.has(x, y)) continue;
 		activeTable_ = t.id;

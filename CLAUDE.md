@@ -8,11 +8,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 (krdevui.dll + krkrrel / krkrsign / krkrtpc / krkrlt …, C++Builder, Windows only). The plan and progress
 live in the umbrella repo: `krkrz_dev/TODO-tools.md` (SSOT — update it when a phase / tool lands).
 
-Every tool is a native executable. The GUIs are being moved from a browser window to a native one (plan and
-status: `krkrz_dev/TODO-tools-native.md`), so two kinds coexist:
-
-- **native** (every tool but `krkrloop`): `libs/gui` — SDL3 + [kzpocket](external/kzpocket) (PocketJS). See `docs/gui.md`.
-- **browser** (`krkrloop`): `libs/web` — [appserve](external/appserve), localhost HTTP + SSE + app-mode window.
+Every tool is a native executable. The GUI is a native window: `libs/gui` — SDL3 + [kzpocket](external/kzpocket)
+(PocketJS). See `docs/gui.md`. No tool uses `libs/web` / `web/common` / [appserve](external/appserve) (browser GUI) any more;
+they are to be removed (`krkrz_dev/TODO-tools-native.md`).
 
 **Every tool must also run headless from the command line**
 (`--cli`), and the GUI and CLI must call the same processing code — never put logic only in the GUI.
@@ -45,6 +43,12 @@ status: `krkrz_dev/TODO-tools-native.md`), so two kinds coexist:
 - `libs/sig` (`krt_sig`) — signatures (libtomcrypt / libtommath from vcpkg).
 - `libs/xp3` (`krt_xp3`) — xp3 read / write (zlib from vcpkg).
 - `libs/loop` (`krt_loop`) — `.sli` loop info; the parser is a port of the engine's `WaveLoopManager::ReadInformation` (keep it rejecting exactly what the engine rejects, incl. non-UTF-8 label names).
+  `Player` — port of the engine's `WaveLoopManager::Decode` / `GetNearestEvent` / `EvalLabelExpression` (link order,
+  conditions, 50 ms smooth crossfade, `:` label expressions, give-up after 10 consecutive jumps), used for playback and
+  the WAV «loop render» export. **Its float output must stay bit-identical to the engine's** — after touching it, build the
+  engine's `WaveLoopManager.cpp` / `WaveSegmentQueue.cpp` with small stub headers and compare on random links / labels.
+  Known engine quirks: it loops forever on link-to-end + looping (we stop), and a crossfade read past the end mixes
+  uninitialised memory (we use zeros).
 - `libs/audio` (`krt_audio`) — WAV / Ogg Vorbis / Ogg Opus decode + encode (libvorbis, opusfile, libopusenc), loudness (libebur128), per-frame levels.
 - `libs/tlg` (`krt_tlg`) — TLG5 / TLG6 encode + decode, a standalone port of the engine's
   `SaveTLG5.cpp` / `SaveTLG6.cpp` / `LoadTLG.cpp` + the C reference parts of `tvpgl.c` (the engine code
@@ -55,12 +59,7 @@ status: `krkrz_dev/TODO-tools-native.md`), so two kinds coexist:
 - `libs/image` (`krt_image`) — BMP (own) / PNG (libpng) / JPEG (libjpeg-turbo) / TLG / PSD (psdparse) /
   CLIP (clipparse) loading, saving, and the legacy krkrtpc preprocessing (`expandOpaqueColor` etc. follow
   `kirikiri2/src/tools/win32/krdevui/tpc/TPCMainUnit.cpp` exactly); `Layers.h` = per-layer extraction.
-- `tools/loop/web/loop-core.js` (`LoopEngine`, used by `loop-worklet.js` for playback and by the WAV
-  «loop render» export) — port of the engine's `WaveLoopManager::Decode` /
-  `GetNearestEvent` / `EvalLabelExpression` (link order, conditions, 50 ms smooth crossfade, `:` label
-  expressions, give-up after 10 consecutive jumps). Keep it behaving exactly like the engine. Can be
-  exercised headlessly in Node by stubbing `AudioWorkletProcessor` / `registerProcessor` / `sampleRate`.
-- `web/common` — shared UI of the browser tools (`krt.js`: init, job watching, folder / file picker; `krt.css`).
+- `web/common` — shared UI of the former browser tools (`krt.js`: init, job watching, folder / file picker; `krt.css`).
 - `libs/release` (`krt_release`, **Windows only**, built under `if(WIN32)`) — the releaser: copies an engine exe and
   rewrites resources with `BeginUpdateResource`/`UpdateResource` (options: WINVER `TEXT/139` — absent in the exe when
   the engine's option area is empty, so it is added; SDL `BINARY/CONFIG.CF`, merged with the engine's defaults; values
@@ -68,9 +67,8 @@ status: `krkrz_dev/TODO-tools-native.md`), so two kinds coexist:
   `RT_VERSION`), patches `-- TVPSystemSecurityOptions name(n):... --` digits in place, then copies or binds the xp3
   (16-byte aligned after the PE image) and signs last. Kind detection: `TEXT` resources present = WINVER, else
   `BINARY` = SDL. Design: krkrz_dev `src/core/doc/ReleaseEmbedding.md`.
-- `tools/<name>/` — native: `main.cpp` (options, CLI path) + `<Name>Screen.cpp`, plus the processing both call when it
-  does not belong in a library (`xp3/Xp3Tool`, `audio/Convert`, `image/Convert`); browser: `main.cpp` (options, CLI path,
-  `IModule` with the tool's API) + `web/`.
+- `tools/<name>/` — `main.cpp` (options, CLI path) + `<Name>Screen.cpp`, plus the processing both call when it
+  does not belong in a library (`xp3/Xp3Tool`, `audio/Convert`, `image/Convert`, `loop/LoopFile`).
 
 ## Build
 
@@ -119,8 +117,7 @@ must reference them from there instead of copying them — same convention as kr
 
 - CLI: `python tests/baseline.py record / compare` runs every tool's CLI on generated fixtures and compares output, exit
   codes and written files against a recording made with the exes before your change. Use the same `--work` for both.
-- Native GUI: `--snapshot=<bmp>` + `--step=…` (docs/gui.md) prints the screen state as JSON; then open the real window once.
-- Browser GUI: start with `--browser=none --port=<N> --idle-timeout=0`, open the printed URL in a browser,
-  drive it, then stop the process **by PID** (never by image name — other sessions may be running tools).
+- GUI: `--snapshot=<bmp>` + `--step=…` (docs/gui.md) prints the screen state as JSON; then open the real window once.
+  Stop processes **by PID** (never by image name — other sessions may be running tools).
 - Engine cross-check (signatures): copy `sigcheck.dll` next to a krkrz64 build, run it with a
   `startup.tjs` that calls `Window.checkSignature(file, publicKey, info)` and logs `onCheckSignatureDone`.

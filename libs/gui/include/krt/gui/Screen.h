@@ -24,7 +24,9 @@
 //---------------------------------------------------------------------------
 #pragma once
 #include <functional>
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 #include "krt/app/CommandLine.h"
 #include "krt/app/JobRunner.h"
@@ -58,6 +60,48 @@ struct Cell {
 	std::string text;
 	Tone        tone = Tone::Normal;
 };
+
+/// 自分で描く領域 (View::canvas) の色。明るい配色と暗い配色は枠が切り替える
+enum class Ink { Panel, Text, Muted, Line, Accent, Ok, Bad, Warn };
+
+/// 自分で描く領域の絵筆。座標は領域の左上からの論理 px。はみ出した分は切り取られる
+class Painter {
+public:
+	virtual ~Painter() = default;
+	virtual float width() const = 0;
+	virtual float height() const = 0;
+	virtual void rect(float x, float y, float w, float h, Ink ink, float alpha = 1) = 0;
+	virtual void line(float x0, float y0, float x1, float y1, Ink ink, float thickness = 1, float alpha = 1) = 0;
+	virtual void triangle(float x0, float y0, float x1, float y1, float x2, float y2, Ink ink, float alpha = 1) = 0;
+	/// 1 行の小さい文字 (12px)。y は上端。図形より手前に出る
+	virtual void text(float x, float y, const std::string& s, Ink ink) = 0;
+	virtual float textWidth(const std::string& s) = 0;
+};
+
+/// 自分で描く領域でのマウスの操作。Down のあとは領域の外でも Up まで届く
+struct Pointer {
+	enum Kind { Down, Move, Up } kind = Move;
+	float x = 0, y = 0;
+	float w = 0, h = 0;   ///< 領域の大きさ
+	int   clicks = 1;     ///< 2 = ダブルクリック (Down のとき)
+};
+
+enum class Cursor { Arrow, Cross, Hand, Sideways };
+
+struct KeyPress {
+	std::string name;     ///< SDL のキー名 ("S" "Space" "Home" "Delete" "Return" "Left" など)
+	bool        ctrl = false, shift = false;   ///< ctrl は macOS では Command
+};
+
+/// 音の出力。壊すと止まる
+class AudioOut {
+public:
+	virtual ~AudioOut() = default;
+	virtual void play() = 0;
+	virtual void stop() = 0;   ///< 溜まっている分も捨てる
+};
+/// 音の元。out (チャンネル交互) に frames 分まで書き、書いた数を返す。**音声用のスレッドから呼ばれる**
+using AudioSource = std::function<int(float* out, int frames)>;
 
 /// 画面の中身。呼んだ順に上から並ぶ。id は操作を受けるときの名前 (画面の中で重ならないこと)
 class View {
@@ -95,12 +139,17 @@ public:
 	/// 進捗の帯。ratio が負なら進み具合が不明の動き。active が false なら空 (ratio が 1 なら満杯)
 	void progress(bool active, double ratio);
 	/// 表。height が 0 なら残りの高さを使う (いくつかあれば等分)。cell は見えている行だけ呼ばれる。
-	/// 列の題名がすべて空なら見出しの行を出さない
-	void table(const std::string& id, std::vector<Column> columns, int rows, CellFunc cell, float height = 0);
+	/// 列の題名がすべて空なら見出しの行を出さない。
+	/// selected を渡すと行を選べる (その行に色を付ける。-1 = 何も選んでいない)。押すと Screen::row
+	void table(const std::string& id, std::vector<Column> columns, int rows, CellFunc cell, float height = 0,
+	           int selected = kNotSelectable);
+	static constexpr int kNotSelectable = -2;
+	/// 自分で描く領域。height が 0 なら残りの高さ (minHeight 以上)。Screen::paint で描き、pointer などで操作を受ける
+	void canvas(const std::string& id, float height = 0, float minHeight = 160);
 
 	// 以下は libs/gui の中で使う
 	struct Block {
-		enum Kind { Title, Text, Row, Field, Button, Label, Caption, Unit, Check, Select, Tabs, Heading, Progress, Table } kind;
+		enum Kind { Title, Text, Row, Field, Button, Label, Caption, Unit, Check, Select, Tabs, Heading, Progress, Table, Canvas } kind;
 		std::string         id, text;
 		Tone                tone = Tone::Normal;
 		bool                enabled = true, primary = false;
@@ -109,10 +158,10 @@ public:
 		bool*               flag = nullptr;
 		int*                choice = nullptr;
 		std::vector<std::string> options;
-		float               width = 0, height = 0;
+		float               width = 0, height = 0, minHeight = 0;
 		std::string         hint;
 		std::vector<Column> columns;
-		int                 rows = 0;
+		int                 rows = 0, selected = kNotSelectable;
 		CellFunc            cell;
 		std::vector<Block>  children;   // Row
 	};
@@ -140,12 +189,20 @@ public:
 	virtual void focus(const std::string& id) = 0;
 	/// クリップボードへ入れる。失敗したら false
 	virtual bool copyText(const std::string& text) = 0;
+	/// 入力を受けている文字の欄 (無ければ空)
+	virtual std::string focusedField() const = 0;
+	/// 音の出力を開く (止まった状態)。開けなければ nullptr (error にわけ)
+	virtual std::unique_ptr<AudioOut> openAudio(int sampleRate, int channels, AudioSource source, std::string& error) = 0;
+	/// 画面を閉じる (Screen::closing は呼ばれない)
+	virtual void close() = 0;
 };
 
 class Screen {
 public:
 	virtual ~Screen() = default;
 
+	/// 窓を開くときの大きさ (論理 px)
+	virtual std::pair<int, int> windowSize() const { return { 900, 640 }; }
 	/// 画面が開いた (1 回だけ)。引数で渡されたファイルを読み始めるなどに使う
 	virtual void opened() {}
 	virtual void build(View& v) = 0;
@@ -155,6 +212,8 @@ public:
 	virtual void changed(const std::string& id) { (void)id; }
 	/// 表の押せる欄が押された・選べる欄で選ばれた (choice = 選んだ番号。押せる欄なら -1)
 	virtual void cell(const std::string& id, int row, int col, int choice) { (void)id; (void)row; (void)col; (void)choice; }
+	/// 選べる表の行が押された (clicks = 2 ならダブルクリック)
+	virtual void row(const std::string& id, int row, int clicks) { (void)id; (void)row; (void)clicks; }
 	/// 文字の欄へ複数行の文字が貼り付けられた。自分で受けたら true (false なら 1 行にまとめて入る)
 	virtual bool pastedLines(const std::string& id, const std::vector<std::string>& lines) { (void)id; (void)lines; return false; }
 	/// 文字の欄で Enter が押された
@@ -163,6 +222,23 @@ public:
 	virtual void picked(const std::string& id, const std::vector<std::string>& paths) { (void)id; (void)paths; }
 	/// ファイルやフォルダが窓へ落とされた
 	virtual void dropped(const std::string& path) { (void)path; }
+
+	/// 毎フレーム、build の前に呼ばれる。動き続けるもの (再生など) があれば true。
+	/// false なら、操作が無い間はフレームが止まる
+	virtual bool frame() { return false; }
+	/// キーが押された。使ったら true。文字の欄に入力している間は、Ctrl 付き (編集のものを除く) だけが届く
+	virtual bool key(const KeyPress& k) { (void)k; return false; }
+	/// 窓を閉じようとしている。閉じてよければ true
+	virtual bool closing() { return true; }
+	/// 画面が閉じた (1 回だけ)。音の出力など、Host から借りたものはここで手放す
+	virtual void closed() {}
+
+	// ---- 自分で描く領域 (View::canvas)
+	virtual void paint(const std::string& id, Painter& p) { (void)id; (void)p; }
+	virtual void pointer(const std::string& id, const Pointer& p) { (void)id; (void)p; }
+	/// ホイール。steps = 目盛りの数 (正 = 下へ)。使ったら true
+	virtual bool wheel(const std::string& id, float x, float steps, bool ctrl) { (void)id; (void)x; (void)steps; (void)ctrl; return false; }
+	virtual Cursor cursor(const std::string& id, const Pointer& p) { (void)id; (void)p; return Cursor::Arrow; }
 
 	/// 進捗の帯と、その下の 1 行の知らせ。処理中は JobRunner の進み具合を出す。
 	/// done は終わって結果があるとき (満杯の帯になる)

@@ -3,8 +3,7 @@
 #
 # 各ツールは画面とコマンドラインの両方から同じ処理を呼べる。処理の本体は libs/ の
 # 共通ライブラリに置き、GUI と CLI はその薄い入口にする。
-# 画面は、ネイティブのもの (libs/gui) へ順に移している途中で、移していないツールは
-# ブラウザを画面にする (appserve、libs/web)。
+# 画面は libs/gui (SDL3 + kzpocket)。
 #
 #   cmake --preset windows
 #   cmake --build --preset windows-rel

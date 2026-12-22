@@ -94,7 +94,7 @@ void View::progress(bool active, double ratio)
 	b.ratio = ratio;
 }
 
-void View::table(const std::string& id, std::vector<Column> columns, int rows, CellFunc cell, float height)
+void View::table(const std::string& id, std::vector<Column> columns, int rows, CellFunc cell, float height, int selected)
 {
 	auto& b = add(Block::Table);
 	b.id = id;
@@ -102,6 +102,15 @@ void View::table(const std::string& id, std::vector<Column> columns, int rows, C
 	b.rows = rows;
 	b.cell = std::move(cell);
 	b.height = height;
+	b.selected = selected;
+}
+
+void View::canvas(const std::string& id, float height, float minHeight)
+{
+	auto& b = add(Block::Canvas);
+	b.id = id;
+	b.height = height;
+	b.minHeight = minHeight;
 }
 
 void Screen::jobStatus(View& v, bool done, const std::string& message, Tone tone)

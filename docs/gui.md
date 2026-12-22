@@ -1,6 +1,6 @@
 # ツールの画面の仕組み (開発者向け)
 
-`libs/gui` を使うツール (`krkrloop` 以外) の画面の作り方と確かめ方です。
+ツールの画面 (`libs/gui`) の作り方と確かめ方です。
 
 ## 全体の形
 
@@ -18,6 +18,13 @@ libs/gui/ui/main.tsx          届いた箱を描いて、押されたボタン�
 使い方は `libs/gui/include/krt/gui/Screen.h` の先頭、短い実例は `tools/filecheck/CheckScreen.cpp`、部品を
 ひととおり使う例は `tools/sign/SignScreen.cpp` です。ファイルの一覧を持つツールは `FileList.h` (一覧) と
 `InfoCache.h` (形式や大きさを裏で読む) を使います。
+
+自分で描きたい部分 (`krkrloop` の波形など) は `View::canvas` で場所を取り、`Screen::paint` で線・四角・三角形・
+小さい文字を描いて、`pointer` / `wheel` / `cursor` で操作を受けます。図形は SDL で直接、文字は UI が重ねて描くので、
+文字は必ず図形より手前に出ます。ショートカットは `Screen::key`、閉じる前の確認は `closing`、音は
+`host().openAudio` です (音の元の関数は**音声用のスレッドから**呼ばれます。`closed` で手放すこと)。
+動き続けるものがある間は `Screen::frame` で true を返すと、操作が無くても毎フレーム描き直します。
+実例は `tools/loop/` です。
 
 表は見えている行だけを UI に送り、UI は前と同じ値の部分を描き直しません。数千行でも送りの速さは変わりません。
 
@@ -59,7 +66,10 @@ krkrcheck game --key=public.txt --snapshot=out.bmp --step=press:check --step=pre
 | `set:<id>=<文字>` / `focus:<id>` | 欄の中身を置き換える / 欄を選ぶ |
 | `text:<文字>` / `preedit:<文字>` | 選んでいる欄へ入力する / IME の変換中にする |
 | `paste:<文字>` | 選んでいる欄へ貼り付ける (`\n` は改行) |
-| `key:<名前>` | キーを押す (SDL のキー名。`Return`、`Tab`、`Shift+Left` など) |
+| `key:<名前>` | キーを押す (SDL のキー名。`Return`、`Tab`、`Shift+Left`、`Ctrl+S` など) |
+| `move:X,Y,X2,Y2` / `dblclick:X,Y` / `zoom:X,Y,目盛り` | 掴んで動かして放す / ダブルクリック / Ctrl+ホイール |
+| `frames:回数` | フレームを進める。音は出ず、再生は 1 フレームで 1/60 秒進む |
+| `close` | 窓を閉じようとする。閉じたか (`closed` / `open`) を状態の `close` に出す |
 | `click:X,Y` / `hover:X,Y` / `wheel:X,Y,量` / `drag:X,Y,量` | マウスの操作 (`drag` は縦に引く) |
 | `pick:<id>=<パス>` / `drop:<パス>` | ダイアログで選んだ / 窓へ落とした扱いにする |
 | `bench:X,Y,回数` | その位置でホイールを回し続け、1 フレームの時間を標準エラーに出す |

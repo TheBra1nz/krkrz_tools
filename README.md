@@ -5,9 +5,7 @@
 吉里吉里Z の標準ツール群です。吉里吉里2 時代の標準ツール (C++Builder 製・Windows 専用) を置き換えます。
 
 - **Windows / Linux / macOS** で動きます (macOS は Intel のみ確認済み。Apple Silicon は未確認です)
-- 画面は**自前の窓** (SDL3 + [kzpocket](https://github.com/wamsoft/kzpocket)) です。`krkrloop` だけは**ブラウザを
-  画面にします** ([appserve](https://github.com/wamsoft/appserve)。ローカルの HTTP サーバを立て、ブラウザの
-  アプリ窓で画面を開きます)
+- 画面は**自前の窓** (SDL3 + [kzpocket](https://github.com/wamsoft/kzpocket)) です
 - **全ツールがコマンドラインでも動きます** (`--cli`)。GUI と CLI は同じ処理を呼びます
 - 旧ツールの書式 (公開鍵・`.sig`・exe 埋め込み署名・ini など) と互換です
 
@@ -57,7 +55,8 @@ WAV / Ogg Vorbis / Ogg Opus を相互に変換し (`convert`)、音量 (ゲイ�
 ### krkrloop — ループチューナ
 
 波形を見ながら «音声ファイル.sli» のリンクとラベルを編集し、本体の `WaveLoopManager` と同じ規則で
-ループ再生します。CLI では .sli の内容の表示 (`info`) と、本体が読めるかの確認 (`check`) ができます。
+ループ再生します。CLI では .sli の内容の表示 (`info`) 、本体が読めるかの確認 (`check`)、
+ループを展開した音の書き出し (`render`) ができます。
 → [docs/krkrloop.md](docs/krkrloop.md)
 
 ### krkrrelease — リリーサ (Windows 専用)
@@ -78,7 +77,7 @@ BMP / PNG / JPEG / TLG5 / TLG6 / PSD / CLIP STUDIO (.clip) を読み、旧 krkrt
 
 - `--cli` … 画面を開かずに処理して終わります
 - 値を取るオプションは **`--name=値`** の形で書きます (`--key=public.txt`)
-- `--help` で一覧を表示します。`krkrloop` では、`--port=N` / `--browser=none` などの appserve の起動オプションも使えます
+- `--help` で一覧を表示します
 
 ## 必要なもの
 
@@ -86,7 +85,7 @@ BMP / PNG / JPEG / TLG5 / TLG6 / PSD / CLIP STUDIO (.clip) を読み、旧 krkrt
 - Ninja
 - [vcpkg](https://github.com/microsoft/vcpkg) — 環境変数 `VCPKG_ROOT` に導入先を指定
 - Windows: Visual Studio 2022 (開発者コマンドプロンプトから実行します)
-- 自前の窓を持つツールの画面: [bun](https://bun.sh/) と Rust (cargo)。無ければ、そのツールは CLI だけの exe に
+- 画面: [bun](https://bun.sh/) と Rust (cargo)。無ければ CLI だけの exe に
   なります (`KRT_GUI`。[docs/gui.md](docs/gui.md))。Windows は x64 だけです
 
 ## ビルド
@@ -112,7 +111,7 @@ Apple Silicon (`macos`) は未確認です。
 ## 構成
 
 ```
-external/appserve   ブラウザ UI のフレームワーク (submodule)
+external/appserve   ブラウザ UI のフレームワーク (submodule。使っているツールは無い)
 external/kzpocket   ネイティブの画面 (submodule。PocketJS の UI を SDL3 の上で動かす)
 external/glyphware  画面の文字 (submodule)
 external/psdparse   PSD の読み込みと合成 (submodule)
@@ -121,16 +120,16 @@ cmake/KrtTool.cmake krt_add_tool(): ツールの exe + 画面の埋め込み
 cmake/KrtGui.cmake  KRT_GUI (ネイティブの画面を入れるか)
 libs/app            共通の枠 (コマンドラインの解析、長い処理の実行と進捗、JSON、パス変換)
 libs/gui            ネイティブの画面 (docs/gui.md)
-libs/web            ブラウザの画面 (appserve)
+libs/web            ブラウザの画面 (appserve。使っているツールは無い)
 libs/sig            電子署名 (検証・鍵生成・署名)
 libs/xp3            xp3 アーカイブの読み書き
-libs/loop           ループ情報 (.sli) の読み書き
+libs/loop           ループ情報 (.sli) の読み書きとループ再生
 libs/audio          音声の読み書き (WAV / Vorbis / Opus) とラウドネス・音量
 libs/tlg            TLG5 / TLG6 の読み書き (本体 SaveTLG5/6・LoadTLG の移植)
 libs/image          画像の読み書き (BMP / PNG / JPEG / TLG / PSD / CLIP)、旧 krkrtpc と同じ前処理、レイヤ書き出し
 libs/release        配布用の exe を作る (PE のリソース書き換え・セキュリティ設定・結合・署名。Windows 専用)
-web/common          ブラウザの画面の共通部品 (krt.js / krt.css: フォルダ・ファイル選択ほか)
-tools/<ツール>/      main.cpp (CLI) と画面 (<名前>Screen.cpp、またはブラウザ用の API と web/)
+web/common          ブラウザの画面の共通部品 (使っているツールは無い)
+tools/<ツール>/      main.cpp (CLI) と画面 (<名前>Screen.cpp)
 tests/baseline.py   CLI の動作の記録と比較
 docs/               各ツールの説明
 ```

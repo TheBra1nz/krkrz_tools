@@ -24,9 +24,58 @@ namespace krt::gui {
 
 namespace {
 
-constexpr int    kWidth = 900, kHeight = 640;
 constexpr Uint64 kActiveMs = 600;   // 入力のあと、毎フレーム動かし続ける時間 (色の変化などが終わるまで)
-constexpr float  kWheel = 60;       // ホイール 1 目盛りの量 (論理 px)
+
+/// 音の出力 (SDL)。開いた時点では止まっている
+class SdlAudio : public AudioOut {
+public:
+	SdlAudio(int rate, int channels, AudioSource source) : channels_(channels), source_(std::move(source))
+	{
+		const SDL_AudioSpec spec{ SDL_AUDIO_F32, channels, rate };
+		stream_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, &SdlAudio::feed, this);
+		if (!stream_) throw std::runtime_error(SDL_GetError());
+	}
+	~SdlAudio() override { SDL_DestroyAudioStream(stream_); }
+	void play() override { SDL_ResumeAudioStreamDevice(stream_); }
+	void stop() override
+	{
+		SDL_PauseAudioStreamDevice(stream_);
+		SDL_ClearAudioStream(stream_);
+	}
+
+private:
+	static void SDLCALL feed(void* self, SDL_AudioStream* stream, int more, int)
+	{
+		auto& a = *static_cast<SdlAudio*>(self);
+		const int unit = a.channels_ * (int)sizeof(float), n = (more + unit - 1) / unit;
+		if (n <= 0) return;
+		a.buffer_.resize((size_t)n * a.channels_);
+		const int got = a.source_(a.buffer_.data(), n);
+		if (got > 0) SDL_PutAudioStreamData(stream, a.buffer_.data(), got * unit);
+	}
+	int                channels_;
+	AudioSource        source_;
+	std::vector<float> buffer_;
+	SDL_AudioStream*   stream_ = nullptr;
+};
+
+/// 確認用 (--snapshot): 音を出さず、1 フレームごとに 1/60 秒ずつ進める
+class SilentAudio : public AudioOut {
+public:
+	SilentAudio(std::vector<SilentAudio*>& list, int rate, int channels, AudioSource source)
+		: list_(list), buffer_((size_t)(rate / 60) * channels), frames_(rate / 60), source_(std::move(source)) { list_.push_back(this); }
+	~SilentAudio() override { list_.erase(std::find(list_.begin(), list_.end(), this)); }
+	void play() override { on_ = true; }
+	void stop() override { on_ = false; }
+	void step() { if (on_) source_(buffer_.data(), frames_); }
+
+private:
+	std::vector<SilentAudio*>& list_;
+	std::vector<float>         buffer_;
+	int                        frames_;
+	AudioSource                source_;
+	bool                       on_ = false;
+};
 
 class App : public Host {
 public:
@@ -35,7 +84,9 @@ public:
 	{
 		screen_.attach(nullptr);
 		gui_.reset();
+		screen_.closed();
 		ui_.reset();   // レンダラーより先に壊す
+		for (SDL_Cursor* c : cursors_) SDL_DestroyCursor(c);
 		aw_.destroy();
 		SDL_Quit();
 	}
@@ -44,8 +95,8 @@ public:
 	{
 		SDL_SetMainReady();
 		const bool snapshot = !cl_.snapshot().empty();
-		const int w = cl_.viewWidth() ? cl_.viewWidth() : kWidth;
-		const int h = cl_.viewHeight() ? cl_.viewHeight() : kHeight;
+		const int w = cl_.viewWidth() ? cl_.viewWidth() : screen_.windowSize().first;
+		const int h = cl_.viewHeight() ? cl_.viewHeight() : screen_.windowSize().second;
 		if (snapshot) {
 			aw_ = ks::createSnapshotTarget(w, h);
 			width_ = (float)w;
@@ -102,6 +153,20 @@ public:
 		return SDL_SetClipboardText(text.c_str());
 	}
 
+	std::string focusedField() const override { return gui_ && gui_->focusedField() ? gui_->focusedId() : std::string(); }
+	std::unique_ptr<AudioOut> openAudio(int rate, int channels, AudioSource source, std::string& error) override
+	{
+		if (!aw_.window) return std::make_unique<SilentAudio>(silent_, rate, channels, std::move(source));
+		try {
+			if (!SDL_WasInit(SDL_INIT_AUDIO) && !SDL_InitSubSystem(SDL_INIT_AUDIO)) throw std::runtime_error(SDL_GetError());
+			return std::make_unique<SdlAudio>(rate, channels, std::move(source));
+		} catch (const std::exception& e) {
+			error = e.what();
+			return nullptr;
+		}
+	}
+	void close() override { quit_ = true; }
+
 private:
 	int request(const std::string& id)
 	{
@@ -147,7 +212,9 @@ private:
 	void pump()
 	{
 		jobs_.poll();
+		for (SilentAudio* a : silent_) a->step();
 		gui_->resize(width_, height_);
+		moving_ = screen_.frame();
 		ui_->setState(gui_->update(now()));
 		ui_->setPointer(mouseX_, mouseY_, mouseDown_);
 		ui_->tick();
@@ -160,6 +227,7 @@ private:
 				SDL_SetWindowTitle(aw_.window, title_.c_str());
 			}
 			syncTextInput();
+			syncCursor();
 		}
 	}
 	Uint64 now() const { return aw_.window ? SDL_GetTicks() : 0; }   // snapshot は動きの無い絵にする
@@ -180,12 +248,46 @@ private:
 		SDL_SetTextInputArea(aw_.window, &a, 0);
 	}
 
+	void syncCursor()
+	{
+		static const SDL_SystemCursor kinds[] = { SDL_SYSTEM_CURSOR_DEFAULT, SDL_SYSTEM_CURSOR_CROSSHAIR, SDL_SYSTEM_CURSOR_POINTER,
+		                                          SDL_SYSTEM_CURSOR_EW_RESIZE };
+		if (mouseDown_) return;   // 掴んでいる間は変えない
+		const int n = (int)gui_->cursor(mouseX_, mouseY_);
+		if (n == cursor_) return;
+		cursor_ = n;
+		if (!cursors_[n]) cursors_[n] = SDL_CreateSystemCursor(kinds[n]);
+		SDL_SetCursor(cursors_[n]);
+	}
+
+	/// Screen が自分で描く領域。画素にぴったり合うように、領域の左上は画素に揃える
+	void drawCanvases(SDL_Renderer* r)
+	{
+		std::vector<SDL_Vertex> vs;
+		for (const auto& c : gui_->canvases()) {
+			if (c.vertices.empty()) continue;
+			const SDL_Rect clip{ (int)std::lround(c.rect.x * scale_), (int)std::lround(c.rect.y * scale_),
+			                     (int)std::lround(c.rect.w * scale_), (int)std::lround(c.rect.h * scale_) };
+			const float dx = (float)clip.x - c.rect.x * scale_, dy = (float)clip.y - c.rect.y * scale_;
+			vs.clear();
+			for (const auto& v : c.vertices) {
+				const auto ch = [&](int shift) { return (float)(v.rgba >> shift & 0xff) / 255; };
+				vs.push_back({ { v.x * scale_ + dx, v.y * scale_ + dy }, { ch(24), ch(16), ch(8), ch(0) }, { 0, 0 } });
+			}
+			SDL_SetRenderClipRect(r, &clip);
+			SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+			SDL_RenderGeometry(r, nullptr, vs.data(), (int)vs.size(), nullptr, 0);
+		}
+		SDL_SetRenderClipRect(r, nullptr);
+	}
+
 	void draw()
 	{
 		SDL_Renderer* r = aw_.renderer;
 		if (gui_->dark()) SDL_SetRenderDrawColor(r, 0x17, 0x19, 0x1d, 255);
 		else SDL_SetRenderDrawColor(r, 0xf6, 0xf7, 0xf9, 255);
 		SDL_RenderClear(r);
+		drawCanvases(r);
 		ui_->draw(scale_);
 		if (aw_.window) SDL_RenderPresent(r);
 	}
@@ -225,6 +327,16 @@ private:
 #else
 		const bool cmd = (k.mod & SDL_KMOD_CTRL) != 0;
 #endif
+		if (!gui_->popupOpen()) {
+			const bool field = gui_->focusedField() != nullptr;
+			const bool editing = field && (!cmd || k.key == SDLK_A || k.key == SDLK_C || k.key == SDLK_X || k.key == SDLK_V ||
+			                               k.key == SDLK_Z || k.key == SDLK_Y);
+			const bool pressing = gui_->buttonFocused() && (k.key == SDLK_RETURN || k.key == SDLK_SPACE);
+			if (!editing && !pressing && screen_.key({ SDL_GetKeyName(k.key), cmd, shift })) {
+				gui_->refresh();
+				return;
+			}
+		}
 		if (cmd) {
 			TextField* f = gui_->focusedField();
 			if (!f) return;
@@ -265,7 +377,7 @@ private:
 			return;
 		}
 		switch (e.type) {
-		case SDL_EVENT_QUIT: quit_ = true; break;
+		case SDL_EVENT_QUIT: if (screen_.closing()) quit_ = true; break;
 		case SDL_EVENT_WINDOW_RESIZED:
 		case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
 		case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED: layout(); break;
@@ -284,7 +396,7 @@ private:
 			if (mouseDown_) gui_->pointerDown(mouseX_, mouseY_, e.button.clicks, (SDL_GetModState() & SDL_KMOD_SHIFT) != 0);
 			else gui_->pointerUp();
 			break;
-		case SDL_EVENT_MOUSE_WHEEL: gui_->wheel(mouseX_, mouseY_, -e.wheel.y * kWheel); break;
+		case SDL_EVENT_MOUSE_WHEEL: gui_->wheel(mouseX_, mouseY_, -e.wheel.y * kWheelStep, (SDL_GetModState() & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) != 0); break;
 		case SDL_EVENT_TEXT_EDITING: gui_->setPreedit(gui_->focusedField() && e.edit.text ? e.edit.text : ""); break;
 		case SDL_EVENT_TEXT_INPUT:
 			gui_->setPreedit("");
@@ -305,7 +417,7 @@ private:
 		Uint64 last = SDL_GetTicks();
 		while (!quit_) {
 			// 入力のあとしばらくと処理中は毎フレーム、ほかはイベントを待つ (CPU を使わない)
-			const bool active = jobs_.running() || SDL_GetTicks() - last < kActiveMs;
+			const bool active = jobs_.running() || moving_ || SDL_GetTicks() - last < kActiveMs;
 			SDL_Event e;
 			const bool got = active ? SDL_PollEvent(&e)
 				: gui_->focusedField() ? SDL_WaitEventTimeout(&e, 250)   // カーソルの点滅
@@ -343,6 +455,7 @@ private:
 		if (!ks::saveSnapshotBmp(aw_, cl_.snapshot())) throw std::runtime_error("書き込めません: " + cl_.snapshot());
 		Json state = gui_->update(now());
 		state.set("title", Json(gui_->title()));
+		if (!state_.empty()) state.set("close", Json(state_));
 		if (!copied_.empty()) state.set("copied", Json(copied_));
 		std::printf("%s\n", state.dump(1).c_str());
 		jobs_.cancel();
@@ -378,13 +491,14 @@ private:
 		auto fail = [&] { throw std::runtime_error("--step を実行できません: " + s); };
 		float x = 0, y = 0, d = 0;
 		SDL_Event e{};
-		if (op == "click" && std::sscanf(arg.c_str(), "%f,%f", &x, &y) == 2) {
+		float x2 = 0;
+		if ((op == "click" || op == "dblclick") && std::sscanf(arg.c_str(), "%f,%f", &x, &y) == 2) {
 			// 窓のときと同じ道 (SDL のイベント → UI) を通す
 			for (const bool down : { true, false }) {
 				e.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
 				e.button.button = SDL_BUTTON_LEFT;
 				e.button.down = down;
-				e.button.clicks = 1;
+				e.button.clicks = op == "click" ? 1 : 2;
 				e.button.x = x;
 				e.button.y = y;
 				handleEvent(e);
@@ -394,6 +508,19 @@ private:
 			gui_->pointerDown(x, y, 1, false);
 			gui_->pointerMove(x, y + d);
 			gui_->pointerUp();
+		} else if (op == "move" && std::sscanf(arg.c_str(), "%f,%f,%f,%f", &x, &y, &x2, &d) == 4) {   // 掴んで動かして放す
+			gui_->pointerDown(x, y, 1, false);
+			gui_->pointerMove((x + x2) / 2, (y + d) / 2);
+			frames(1);
+			gui_->pointerMove(x2, d);
+			frames(1);
+			gui_->pointerUp();
+		} else if (op == "zoom" && std::sscanf(arg.c_str(), "%f,%f,%f", &x, &y, &d) == 3) {   // Ctrl+ホイール
+			gui_->wheel(x, y, d * kWheelStep, true);
+		} else if (op == "frames") {
+			frames(std::atoi(arg.c_str()));
+		} else if (op == "close") {
+			state_ = screen_.closing() ? "closed" : "open";
 		} else if (op == "hover" && std::sscanf(arg.c_str(), "%f,%f", &x, &y) == 2) {
 			movePointer(x, y);
 		} else if (op == "wheel" && std::sscanf(arg.c_str(), "%f,%f,%f", &x, &y, &d) == 3) {
@@ -429,9 +556,12 @@ private:
 			handleEvent(e);
 		} else if (op == "key") {
 			e.type = SDL_EVENT_KEY_DOWN;
-			const bool shift = arg.rfind("Shift+", 0) == 0;
-			e.key.mod = shift ? SDL_KMOD_LSHIFT : SDL_KMOD_NONE;
-			e.key.key = SDL_GetKeyFromName(arg.c_str() + (shift ? 6 : 0));
+			std::string name = arg;
+			SDL_Keymod mod = SDL_KMOD_NONE;
+			if (name.rfind("Ctrl+", 0) == 0) { mod |= SDL_KMOD_LCTRL | SDL_KMOD_LGUI; name.erase(0, 5); }
+			if (name.rfind("Shift+", 0) == 0) { mod |= SDL_KMOD_LSHIFT; name.erase(0, 6); }
+			e.key.mod = mod;
+			e.key.key = SDL_GetKeyFromName(name.c_str());
 			if (e.key.key == SDLK_UNKNOWN) fail();
 			handleEvent(e);
 		} else if (op == "pick") {
@@ -464,7 +594,11 @@ private:
 	std::unique_ptr<Gui>               gui_;
 	std::unique_ptr<ks::NativeDialogs> dialogs_;
 	std::vector<std::string>           requests_;   // ダイアログの番号 → id
-	std::string title_, copied_;
+	std::string title_, copied_, state_;
+	std::vector<SilentAudio*> silent_;
+	SDL_Cursor* cursors_[4] = {};
+	int         cursor_ = 0;
+	bool        moving_ = false;   // Screen が動き続けている (再生中など)
 	SDL_Rect    area_{ -1, -1, 0, 0 };
 	float       scale_ = 1, winPerPt_ = 1, width_ = 0, height_ = 0;
 	float       mouseX_ = -1, mouseY_ = -1;
