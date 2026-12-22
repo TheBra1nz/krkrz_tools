@@ -86,6 +86,9 @@ static (`x64-windows-static`) so each tool ships as one exe.
 
 - vcpkg libraries without a CMake config file: use `krt_find_library(<PREFIX> <name>)` (`cmake/KrtFindLibrary.cmake`), not a
   bare `find_library` — with Ninja Multi-Config that one finds `debug/lib` first and puts debug code into Release exes.
+- Linux: SDL3 comes from the overlay port `ports/sdl3` (upstream's vcpkg port disables audio, IBus, D-Bus and libdecor). It uses
+  the system development headers, loads everything with `dlopen`, and fails the build when a feature is missing. When
+  updating it, change `version` and the SHA512 together.
 - macOS: the minimum version is 11.0, set in both `CMakeLists.txt` (`CMAKE_OSX_DEPLOYMENT_TARGET`) and `triplets/*-osx.cmake`
   (vcpkg libraries); change them together.
 

@@ -105,7 +105,7 @@ exe 1 本で動きます。Windows では MSVC のランタイムと vcpkg の�
 | 環境 | CLI | 画面 |
 |---|---|---|
 | Windows x64 (VS 2022) | ○ | ○ |
-| Linux x64 («sniper» SDK。GLIBC 2.29 以下・libstdc++ 依存なし) | ○ | 仮想ディスプレイ (X11) で表示まで。実機は未確認 |
+| Linux x64 («sniper» SDK。GLIBC 2.29 以下・libstdc++ 依存なし) | ○ | ○ (Steam Deck、Ubuntu 26.04 の GNOME) |
 | macOS x64 (Intel、`macos-x64`。macOS 11.0 以降向け、確認は 15.8) | ○ | ○ |
 | macOS arm64 (`macos`) | 未確認 | 未確認 |
 

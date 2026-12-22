@@ -20,6 +20,11 @@ include(${CMAKE_CURRENT_LIST_DIR}/cmake/KrtGui.cmake)   # KRT_GUI (vcpkg の部�
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "macOS の最低の版")
 list(APPEND VCPKG_OVERLAY_TRIPLETS "${CMAKE_CURRENT_LIST_DIR}/triplets")
 
+# Linux: vcpkg の標準の SDL3 は音や日本語入力の機能が切ってあるので、ports/sdl3 を使う
+if(VCPKG_TARGET_TRIPLET MATCHES "-linux")
+    list(APPEND VCPKG_OVERLAY_PORTS "${CMAKE_CURRENT_LIST_DIR}/ports")
+endif()
+
 project(krkrz_tools VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)

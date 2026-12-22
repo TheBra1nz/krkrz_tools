@@ -69,7 +69,19 @@ docker run --rm -v "$PWD":/work -w /work -e CC=gcc-14 -e CXX=g++-14 krkrz-tools-
   bash -c "cmake --preset linux -DKRT_GUI=ON && cmake --build --preset linux-rel"
 ```
 
-X11 と Wayland のライブラリは起動時に読み込むので、exe が直接要求するのは glibc だけです。日本語のフォントが
+この手順はコンテナの中を root で動かすので、`build/` のファイルは root の持ち物になります。
+
+Linux では、vcpkg の標準の SDL3 ではなく `ports/sdl3` を使います。標準のものは音・IBus・D-Bus・libdecor が
+切ってあり、音が出ず、日本語入力や標準のファイル選択、暗い配色への追従、GNOME (Wayland) の窓枠も使えません。
+`ports/sdl3` は OS の開発用ヘッダを使うので、コンテナを使わずにビルドするときは次も入れてください。足りないと、
+何を入れればよいかを表示してビルドが止まります:
+
+```bash
+sudo apt install libx11-dev libxext-dev libxrandr-dev libxi-dev libxcursor-dev libxfixes-dev libwayland-dev \
+  libxkbcommon-dev libegl-dev libdecor-0-dev libdbus-1-dev libibus-1.0-dev libasound2-dev libpulse-dev libpipewire-0.3-dev
+```
+
+画面・音・日本語入力のライブラリは起動時に読み込むので、exe が直接要求するのは glibc だけです。日本語のフォントが
 無い環境では画面の文字が欠け、端末に警告を出します。
 
 ### macOS でのビルド
