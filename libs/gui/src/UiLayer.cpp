@@ -1,10 +1,12 @@
 #include "UiLayer.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <stdexcept>
 #include <vector>
 
+#include <glyphware/Face.h>
 #include <kzpocket/GlyphwareTextSource.h>
 #include <kzpocket/PocketGpu.h>
 #include <kzpocket/PocketView.h>
@@ -25,6 +27,22 @@ void pocketLog(int level, const char* message)
 	if (level <= 1) SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "ui: %s", message);
 }
 
+#if !defined(_WIN32) && !defined(__APPLE__)
+/// 日本語を出せるフォントを fontconfig に聞く。無ければ空
+std::string fontconfigFont()
+{
+	const char* args[] = { "fc-match", "-f", "%{file}", "sans-serif:lang=ja", nullptr };
+	SDL_Process* p = SDL_CreateProcess(args, true);
+	if (!p) return "";
+	size_t size = 0;
+	void* data = SDL_ReadProcess(p, &size, nullptr);
+	SDL_DestroyProcess(p);
+	std::string path(data ? (const char*)data : "", data ? size : 0);
+	SDL_free(data);
+	return path;
+}
+#endif
+
 /// UI の文字のフォント。組ごとに、最初に開けたものを使う (先頭の組が主、残りは足りない文字のため)
 std::vector<std::vector<std::string>> fontGroups()
 {
@@ -42,12 +60,13 @@ std::vector<std::vector<std::string>> fontGroups()
 	           "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
 	           "/usr/share/fonts/google-noto-sans-cjk-fonts/NotoSansCJK-Regular.ttc",
 	           "/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf", "/usr/share/fonts/truetype/fonts-japanese-gothic.ttf",
-	           "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/TTF/DejaVuSans.ttf" } };
+	           fontconfigFont(), "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/TTF/DejaVuSans.ttf" } };
 #endif
 }
 
 std::shared_ptr<glyphware::Face> openFont(const std::string& path)
 {
+	if (path.empty()) return nullptr;
 	size_t size = 0;
 	void* data = SDL_LoadFile(path.c_str(), &size);
 	if (!data) return nullptr;
@@ -73,6 +92,8 @@ UiLayer::UiLayer(SDL_Renderer* renderer)
 		}
 	}
 	if (faces.empty()) throw std::runtime_error("画面に使えるフォントが見つかりません");
+	if (std::none_of(faces.begin(), faces.end(), [](const auto& f) { return f->covers(U'あ'); }))
+		SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "日本語のフォントが見つからないため、画面の文字が欠けます (Noto Sans CJK などを入れてください)");
 
 	kzpocket::SetLogFunc(&pocketLog);
 	text_ = std::make_unique<kzpocket::GlyphwareTextSource>(std::move(faces));

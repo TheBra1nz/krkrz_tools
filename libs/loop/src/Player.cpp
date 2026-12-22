@@ -195,7 +195,8 @@ void Player::crossFade(const Link& l, int64_t before)
 
 int Player::decode(float* out, int frames)
 {
-	int written = 0, giveUp = 0, rewindAt = -1;
+	int written = 0, giveUp = 0, rewindAt = -1, stalled = 0;
+	int rewindFlags[kFlags] = {};
 	const int64_t half = (int64_t)rate_ * kSmoothHalfMs / 1000;
 	while (written != frames) {
 		const Link* link = ignoreLinks ? nullptr : nearest(position_, false);
@@ -235,9 +236,11 @@ int Player::decode(float* out, int frames)
 			if (got != unit) {
 				if (!looping) { playing_ = false; break; }
 				if (position_ == 0) break;
-				// 先頭から末尾へのリンクなどで、1 サンプルも出ないまま先頭へ戻り続けるとき。
-				// 本体はここで無限に回る。ツールは固まらないように打ち切る (出力が変わるのはこの場合だけ)
-				if (rewindAt == written) break;
+				// 先頭から末尾へのリンクなどで、1 サンプルも出ないまま先頭へ戻るとき。フラグも前回と同じなら
+				// 永久に終わらないので打ち切る。末尾のラベルでフラグが変わるうちは、フラグが上限に届く回数まで続ける
+				if (rewindAt != written) stalled = 0;
+				else if (!std::memcmp(rewindFlags, flags_, sizeof(flags_)) || ++stalled > kFlagMax) break;
+				std::memcpy(rewindFlags, flags_, sizeof(flags_));
 				rewindAt = written;
 				events.push_back({ Event::Rewind, position_, 0, {} });
 				position_ = source_ = 0;

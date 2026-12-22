@@ -100,9 +100,16 @@ cmake --build --preset windows-rel
 exe 1 本で動きます。Windows では MSVC のランタイムと vcpkg の依存ライブラリを静的リンクします
 (triplet `x64-windows-static`)。
 
-確認済みの環境 (2026-10-09): Windows x64 (VS 2022)、Linux x64 (Steam Linux Runtime 3.0 «sniper» SDK で
-GLIBC 2.30 以下・libstdc++ 依存なし。ホストの直接ビルドもできます)、macOS x64 (Intel、`macos-x64`)。
-Apple Silicon (`macos`) は未確認です。
+確認済みの環境:
+
+| 環境 | CLI | 画面 |
+|---|---|---|
+| Windows x64 (VS 2022) | ○ | ○ |
+| Linux x64 («sniper» SDK。GLIBC 2.29 以下・libstdc++ 依存なし) | ○ | 仮想ディスプレイ (X11) で表示まで。実機は未確認 |
+| macOS x64 (Intel、`macos-x64`) | ○ | 未確認 |
+| macOS arm64 (`macos`) | 未確認 | 未確認 |
+
+画面つきで Linux 版を作る手順は [docs/gui.md](docs/gui.md) にあります。
 
 環境変数 `KRKRZ_BASE` に krkrz_dev を置いているフォルダの親を設定すると、吉里吉里Z 本体のソースを参照
 できます (krkrz_android / krkrz_linux と同じ作法です)。いまのところ本体のソースを直接使うツールは無いので、
@@ -118,6 +125,8 @@ external/psdparse   PSD の読み込みと合成 (submodule)
 external/clipparse  CLIP STUDIO (.clip) の読み込みと合成 (submodule。sqlite を FetchContent で取る)
 cmake/KrtTool.cmake krt_add_tool(): ツールの exe + 画面の埋め込み
 cmake/KrtGui.cmake  KRT_GUI (ネイティブの画面を入れるか)
+cmake/KrtLicenses.cmake  使用許諾の一覧を作る (exe に埋め込み、--licenses で表示)
+licenses            使用許諾のうち、ビルド時に集められない分 (PocketJS と Rust のクレート)
 libs/app            共通の枠 (コマンドラインの解析、長い処理の実行と進捗、JSON、パス変換)
 libs/gui            ネイティブの画面 (docs/gui.md)
 libs/web            ブラウザの画面 (appserve。使っているツールは無い)
@@ -139,3 +148,6 @@ docs/               各ツールの説明
 このリポジトリは吉里吉里Z 本体と同じ条件です ([LICENSE](LICENSE))。TLG・.sli・xp3 の読み書きには
 本体のコードを移植した部分があります。submodule と vcpkg で取得するライブラリは、それぞれのライセンスに
 従います。
+
+使っているソフトウェアの使用許諾は、どのツールも `--licenses` で表示します。install すると同じ内容の
+`krkrz_tools_licenses.txt` を exe の隣に置くので、ツールを配るときは一緒に入れてください。

@@ -373,7 +373,7 @@ def record(a):
         res = dict(ex.map(one, exes))
     if not any(res.values()):
         sys.exit(f"ツールの exe が見つからない: {src}")
-    Path(a.out).write_text(json.dumps(res, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8", newline="\n")
+    Path(a.out).write_bytes(json.dumps(res, ensure_ascii=False, indent=1, sort_keys=True).encode("utf-8"))
     print(f"{a.out}: " + ", ".join(f"{t} {len(v)}" for t, v in res.items()))
 
 

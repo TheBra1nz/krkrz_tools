@@ -46,7 +46,31 @@ Windows は x64 だけです。x86 / arm64 の Windows では CLI だけの exe 
 sh external/kzpocket/tools/build_ui.sh libs/gui <PocketJS の checkout>
 ```
 
+PocketJS の版を上げたときは、使用許諾の一覧 (`licenses/pocketjs.txt`) も作り直します。Rust のクレートを `cargo` で
+調べるため、ビルドとは別の手順にしてあります:
+
+```bash
+python licenses/gen_pocketjs.py <PocketJS の checkout> <SDK のフォルダ>/sdk-manifest.json
+```
+
+フォントは OS のものを使います。Linux では Noto Sans CJK などの決まった場所を探し、無ければ `fc-match` で
+日本語のフォントを選びます。
+
 `does not compile: unknown utility` の警告が出たら、そのクラスの文字列は全体が効いていません。
+
+### Linux でのビルド
+
+配布用は、本体と同じ «sniper» SDK のコンテナで作ります。画面には bun と Rust も要るので、steamdev の
+`deckbuild.sh image` で `deckbuild-sniper` を作ったあと、それを足したイメージを作って使います:
+
+```bash
+docker build -t krkrz-tools-build docker/linux
+docker run --rm -v "$PWD":/work -w /work -e CC=gcc-14 -e CXX=g++-14 krkrz-tools-build \
+  bash -c "cmake --preset linux -DKRT_GUI=ON && cmake --build --preset linux-rel"
+```
+
+X11 と Wayland のライブラリは起動時に読み込むので、exe が直接要求するのは glibc だけです。日本語のフォントが
+無い環境では画面の文字が欠け、端末に警告を出します。
 
 ## 画面の確認 (--snapshot / --step)
 

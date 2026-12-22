@@ -68,6 +68,7 @@ add_subdirectory(external/clipparse EXCLUDE_FROM_ALL)
 
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 include(KrtTool)
+include(KrtLicenses)   # KRT_LICENSES_FILE
 
 #---------------------------------------------------------------------------
 # 共通ライブラリとツール
@@ -98,3 +99,4 @@ endif()
 
 # ライセンス (ツールと同じフォルダに置く)
 install(FILES LICENSE DESTINATION "${KRT_INSTALL_BINDIR}" RENAME krkrz_tools_LICENSE.txt)
+install(FILES "${KRT_LICENSES_FILE}" DESTINATION "${KRT_INSTALL_BINDIR}")

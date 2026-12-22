@@ -1,4 +1,4 @@
-<!-- source_hash: dc0f18c38230 -->
+<!-- source_hash: 411f4d1bc0fa -->
 # krkrz_tools — Kirikiri Z standard tools
 
 [日本語](README.md) | English
@@ -110,9 +110,16 @@ The output is `build/<preset>/tools/<tool>/Release/<tool>.exe`. The screen is em
 exe, so a single exe is all you need. On Windows the MSVC runtime and the vcpkg dependency libraries
 are linked statically (triplet `x64-windows-static`).
 
-Confirmed environments (2026-10-09): Windows x64 (VS 2022), Linux x64 (with the Steam Linux Runtime 3.0
-«sniper» SDK: GLIBC 2.30 or lower, no libstdc++ dependency; building directly on the host also works),
-macOS x64 (Intel, `macos-x64`). Apple Silicon (`macos`) has not been confirmed.
+Confirmed environments:
+
+| Environment | CLI | Window |
+|---|---|---|
+| Windows x64 (VS 2022) | yes | yes |
+| Linux x64 («sniper» SDK; GLIBC 2.29 or lower, no libstdc++ dependency) | yes | shown on a virtual display (X11) only; not confirmed on real hardware |
+| macOS x64 (Intel, `macos-x64`) | yes | not confirmed |
+| macOS arm64 (`macos`) | not confirmed | not confirmed |
+
+See [docs/gui.md](docs/gui.md) for building the Linux version with a window.
 
 Setting the environment variable `KRKRZ_BASE` to the parent of the folder that holds krkrz_dev lets the
 build reference the Kirikiri Z engine sources (the same convention as krkrz_android / krkrz_linux). No
@@ -128,6 +135,8 @@ external/psdparse   PSD loading and compositing (submodule)
 external/clipparse  CLIP STUDIO (.clip) loading and compositing (submodule; fetches sqlite with FetchContent)
 cmake/KrtTool.cmake krt_add_tool(): the tool exe + embedding of the screen
 cmake/KrtGui.cmake  KRT_GUI (whether to include the native screens)
+cmake/KrtLicenses.cmake  Builds the list of licenses (embedded in the tools, shown by --licenses)
+licenses            Licenses that cannot be collected at build time (PocketJS and the Rust crates)
 libs/app            Common frame (command line parsing, running long jobs with progress, JSON, path conversion)
 libs/gui            Native screens (docs/gui.md)
 libs/web            Browser screens (appserve; no tool uses it)
@@ -149,3 +158,6 @@ docs/               Description of each tool
 This repository is under the same terms as the Kirikiri Z engine ([LICENSE](LICENSE)). Parts of the
 TLG, .sli and xp3 reading and writing are ported from the engine code. The submodules and the libraries
 fetched through vcpkg follow their own licenses.
+
+Every tool prints the licenses of the software it uses with `--licenses`. Installing also places the same text next to
+the tools as `krkrz_tools_licenses.txt`; include it when you distribute a tool.

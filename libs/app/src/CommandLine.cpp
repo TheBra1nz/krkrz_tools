@@ -7,6 +7,10 @@
 #include <shellapi.h>
 #endif
 
+// CMake が使用許諾の一覧 (cmake/KrtLicenses.cmake) から作る
+extern const unsigned char krt_licenses[];
+extern const size_t        krt_licenses_size;
+
 namespace krt {
 
 namespace {
@@ -67,6 +71,7 @@ void CommandLine::printHelp() const
 	std::printf("\n");
 	printOptions(common_);
 	std::printf("  --version             版を表示して終了する\n"
+	            "  --licenses            使っているソフトウェアの使用許諾を表示して終了する\n"
 	            "  --help                この説明を表示して終了する\n");
 }
 
@@ -96,6 +101,10 @@ bool CommandLine::parse(int argc, char** argv)
 		if (name == "help" || name == "h") { printHelp(); return false; }
 		if (name == "version") {
 			std::printf("%s %s\n", info_.id.c_str(), info_.version.c_str());
+			return false;
+		}
+		if (name == "licenses") {
+			std::fwrite(krt_licenses, 1, krt_licenses_size, stdout);
 			return false;
 		}
 		const OptionSpec* spec = nullptr;
