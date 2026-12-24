@@ -30,6 +30,9 @@ struct OptionSpec {
 	std::function<bool(const std::string& value)> apply;   ///< false でエラー
 };
 
+/// main の引数を UTF-8 で返す ([0] は実行ファイル名)。Windows ではコンソールの出力も UTF-8 にする
+std::vector<std::string> utf8Args(int argc, char** argv);
+
 class CommandLine {
 public:
 	explicit CommandLine(ToolInfo info);

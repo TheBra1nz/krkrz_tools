@@ -9,7 +9,13 @@ krkrsign                                     画面を開く
 krkrsign --cli keygen [--bits=1024] [--public=FILE] [--private=FILE] [--force]
 krkrsign --cli sign   --key=<秘密鍵> <ファイル>...
 krkrsign --cli verify --key=<公開鍵> <ファイル>...
+krkrsign -sign <ファイル> <秘密鍵>             吉里吉里2 版の書式
 ```
+
+`-sign` は旧 krkrsign を呼んでいる Makefile などをそのまま使うための書式で、`--cli sign --key=<秘密鍵> <ファイル>` と
+同じ署名をします。画面は開かず、失敗したときと引数の数が違うときは終了コード 2 で終わります。出力が Shift-JIS の
+ほかのツールと混ざっても文字化けしないように、成功したときは何も表示せず、失敗は英語 (ASCII) で表示します。`-sign` は最初の引数に書き、
+ほかのオプションとは組み合わせられません。旧ツールのほかの書式は使えません。
 
 ## 画面
 

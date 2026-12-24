@@ -46,6 +46,19 @@ void printOptions(const std::vector<OptionSpec>& specs)
 
 } // namespace
 
+std::vector<std::string> utf8Args(int argc, char** argv)
+{
+	std::vector<std::string> args;
+	for (int i = 0; i < argc; ++i) args.push_back(argv[i] ? argv[i] : "");
+#ifdef _WIN32
+	// 結果やログは UTF-8 で出す
+	SetConsoleOutputCP(CP_UTF8);
+	std::vector<std::string> wide;
+	if (wideArgs(wide) && wide.size() == args.size()) args.swap(wide);
+#endif
+	return args;
+}
+
 CommandLine::CommandLine(ToolInfo info) : info_(std::move(info))
 {
 	common_ = {
@@ -77,14 +90,7 @@ void CommandLine::printHelp() const
 
 bool CommandLine::parse(int argc, char** argv)
 {
-	std::vector<std::string> args;
-	for (int i = 0; i < argc; ++i) args.push_back(argv[i] ? argv[i] : "");
-#ifdef _WIN32
-	// 結果やログは UTF-8 で出す
-	SetConsoleOutputCP(CP_UTF8);
-	std::vector<std::string> wide;
-	if (wideArgs(wide) && wide.size() == args.size()) args.swap(wide);
-#endif
+	const std::vector<std::string> args = utf8Args(argc, argv);
 
 	for (size_t i = 1; i < args.size(); ++i) {
 		const std::string& a = args[i];
